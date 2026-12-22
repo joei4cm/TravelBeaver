@@ -1029,6 +1029,39 @@ img {
 .leaflet-tile-pane {
   filter: sepia(0.14) saturate(0.84) brightness(1.02) contrast(0.98);
 }
+.map-engine-google .leaflet-tile-pane {
+  filter: none;
+}
+.map-seg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 253, 249, 0.95);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-sm);
+}
+.map-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+.map-seg-btn:hover {
+  color: var(--ink-primary);
+}
+.map-seg-btn.active {
+  background: var(--ink-primary);
+  color: var(--ink-inverse);
+}
 .leaflet-popup-content-wrapper {
   background: var(--bg-surface-elevated);
   border-radius: var(--radius-md);

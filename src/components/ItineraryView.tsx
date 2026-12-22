@@ -1,15 +1,19 @@
 import { useState } from 'react'
 import {
+  Bike,
+  Car,
   CheckCircle2,
   Circle,
   Clock,
   ExternalLink,
+  Footprints,
   GripVertical,
   MapPin,
   Pencil,
   Plus,
+  TrainFront,
 } from 'lucide-react'
-import type { TravelStop, Trip } from '../types/travel'
+import type { MapEngine, RouteResult, TravelMode, TravelStop, Trip } from '../types/travel'
 import {
   addDays,
   CATEGORY_META,
@@ -21,12 +25,21 @@ import {
   haversineKm,
   STATUS_META,
 } from '../utils/format'
+import {
+  buildGoogleMapsDirectionsUrl,
+  formatRouteDuration,
+  TRAVEL_MODE_META,
+} from '../utils/routing'
 import { MapView } from './MapView'
 
 interface ItineraryViewProps {
   trip: Trip
   activeDay: number | 'all'
   selectedStopId: string | null
+  mapEngine: MapEngine
+  travelMode: TravelMode
+  onChangeMapEngine: (engine: MapEngine) => void
+  onChangeTravelMode: (mode: TravelMode) => void
   onChangeDay: (day: number | 'all') => void
   onSelectStop: (stopId: string) => void
   onToggleDone: (stopId: string) => void
@@ -40,6 +53,10 @@ export function ItineraryView({
   trip,
   activeDay,
   selectedStopId,
+  mapEngine,
+  travelMode,
+  onChangeMapEngine,
+  onChangeTravelMode,
   onChangeDay,
   onSelectStop,
   onToggleDone,
@@ -50,6 +67,8 @@ export function ItineraryView({
 }: ItineraryViewProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
+  const [routeInfo, setRouteInfo] = useState<RouteResult | null>(null)
+  const [routeLoading, setRouteLoading] = useState(false)
 
   const displayedDays =
     activeDay === 'all'
@@ -318,27 +337,49 @@ export function ItineraryView({
         )}
       </div>
 
-      {/* Right: Sticky interactive Leaflet map */}
+      {/* Right: Sticky interactive dual-engine map with real road routing */}
       <div className="map-sticky-card">
-        <div className="map-overlay-bar">
-          <div className="map-pill">
-            <MapPin size={13.5} style={{ color: 'var(--accent-terracotta)' }} />
-            <span>
-              {activeDay === 'all'
-                ? `全部路线 · ${trip.stops.length} 处地点`
-                : `Day ${activeDay + 1} 路线 · ${
-                    trip.stops.filter((s) => s.dayIndex === activeDay).length
-                  } 处地点`}
-            </span>
+        <div className="map-overlay-bar" style={{ flexWrap: 'wrap' }}>
+          {/* Travel mode switcher */}
+          <div className="map-seg-pill" role="group" aria-label="切换交通方式">
+            {(
+              [
+                ['driving', '自驾', Car],
+                ['walking', '步行', Footprints],
+                ['cycling', '骑行', Bike],
+                ['transit', '公交', TrainFront],
+              ] as const
+            ).map(([mode, label, Icon]) => (
+              <button
+                key={mode}
+                id={`btn-mode-${mode}`}
+                className={`map-seg-btn ${travelMode === mode ? 'active' : ''}`}
+                onClick={() => onChangeTravelMode(mode)}
+                title={TRAVEL_MODE_META[mode].description}
+              >
+                <Icon size={12.5} />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
-          {activeDay !== 'all' && (
+
+          {/* Map engine switcher: OpenStreetMap vs Google Maps */}
+          <div className="map-seg-pill" role="group" aria-label="切换地图引擎">
             <button
-              className="map-pill"
-              onClick={() => onChangeDay('all')}
+              id="btn-engine-osm"
+              className={`map-seg-btn ${mapEngine === 'osm' ? 'active' : ''}`}
+              onClick={() => onChangeMapEngine('osm')}
             >
-              查看全部路线
+              OpenStreetMap
             </button>
-          )}
+            <button
+              id="btn-engine-google"
+              className={`map-seg-btn ${mapEngine === 'google' ? 'active' : ''}`}
+              onClick={() => onChangeMapEngine('google')}
+            >
+              Google 地图
+            </button>
+          </div>
         </div>
 
         <MapView
@@ -346,15 +387,59 @@ export function ItineraryView({
           activeDay={activeDay}
           selectedStopId={selectedStopId}
           onSelectStop={onSelectStop}
+          mapEngine={mapEngine}
+          travelMode={travelMode}
+          onRouteLoaded={(res, loading) => {
+            setRouteLoading(loading)
+            if (res) setRouteInfo(res)
+          }}
         />
 
-        <div className="map-legend">
-          {Array.from({ length: Math.min(trip.days, 5) }).map((_, d) => (
-            <span key={d} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <span className="day-color-dot" style={{ background: getDayColor(d) }} />
-              Day {d + 1}
-            </span>
-          ))}
+        <div className="map-legend" style={{ flexWrap: 'wrap', maxWidth: '72%' }}>
+          <span
+            style={{
+              width: 18,
+              height: 0,
+              borderTop: `3px ${
+                travelMode === 'walking'
+                  ? 'dotted'
+                  : travelMode === 'driving'
+                    ? 'solid'
+                    : 'dashed'
+              } ${TRAVEL_MODE_META[travelMode].color}`,
+              display: 'inline-block',
+            }}
+          />
+          <span className="tabular-nums" style={{ fontWeight: 500, color: 'var(--ink-primary)' }}>
+            {routeLoading
+              ? '正在查询实时道路路线…'
+              : routeInfo
+                ? `${TRAVEL_MODE_META[travelMode].label} · ${routeInfo.distanceKm} km · ${formatRouteDuration(routeInfo.durationMin)}${
+                    routeInfo.isFallback ? ' (估算)' : ''
+                  }`
+                : `${TRAVEL_MODE_META[travelMode].label}路线`}
+          </span>
+          {trip.stops.length >= 2 && (
+            <a
+              href={buildGoogleMapsDirectionsUrl(
+                activeDay === 'all'
+                  ? trip.stops.filter((s) => s.dayIndex === 0).sort((a, b) => a.order - b.order)
+                  : trip.stops.filter((s) => s.dayIndex === activeDay).sort((a, b) => a.order - b.order),
+                travelMode,
+              )}
+              target="_blank"
+              rel="noreferrer"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+                color: 'var(--accent-terracotta)',
+                fontWeight: 600,
+              }}
+            >
+              导航 <ExternalLink size={11} />
+            </a>
+          )}
         </div>
       </div>
     </div>

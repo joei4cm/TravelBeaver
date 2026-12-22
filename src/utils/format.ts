@@ -194,6 +194,6 @@ export function generateTripMarkdown(trip: Trip): string {
     }
     lines.push('')
   }
-  lines.push('---', '由 **TravelBeaver 河狸漫旅** 生成。')
+  lines.push('---', '由 **海狸旅行 TravelBeaver** 生成。')
   return lines.join('\n')
 }

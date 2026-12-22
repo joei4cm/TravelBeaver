@@ -178,7 +178,7 @@ export async function exportTripPosterPng(
   ctx.fillStyle = '#7C827B'
   ctx.font = '500 18px "Inter", "Noto Sans SC", sans-serif'
   ctx.fillText(
-    `编辑：${user?.name || '河狸旅人'}  ·  由 TravelBeaver 河狸漫旅生成`,
+    `编辑：${user?.name || '海狸旅人'}  ·  由海狸旅行 TravelBeaver 生成`,
     64,
     1506,
   )

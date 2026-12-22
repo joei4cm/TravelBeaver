@@ -80,7 +80,46 @@ export interface Trip {
   updatedAt: string
 }
 
-export type ActiveView = 'itinerary' | 'week' | 'month' | 'photos' | 'highlight'
+export type ActiveView = 'itinerary' | 'week' | 'month' | 'explore' | 'photos' | 'highlight'
+
+export type MapEngine = 'osm' | 'google'
+
+export type TravelMode = 'driving' | 'walking' | 'cycling' | 'transit'
+
+export type AudienceTag = 'all' | 'family' | 'couple' | 'solo' | 'senior' | 'photo' | 'foodie'
+
+export interface ExplorePlace {
+  id: string
+  title: string
+  subtitle?: string
+  category: PlaceCategory
+  lat: number
+  lng: number
+  address?: string
+  cuisine?: string
+  openingHours?: string
+  rating?: number
+  audiences: AudienceTag[]
+  notes?: string
+  source: 'osm_live' | 'curated'
+  distanceKm?: number
+}
+
+export interface RouteLeg {
+  fromTitle: string
+  toTitle: string
+  distanceKm: number
+  durationMin: number
+}
+
+export interface RouteResult {
+  coordinates: [number, number][] // [lat, lng]
+  distanceKm: number
+  durationMin: number
+  legs: RouteLeg[]
+  isFallback: boolean
+  mode: TravelMode
+}
 
 export interface ImportedPlaceDraft {
   id: string

@@ -290,7 +290,7 @@ export function HighlightReelView({
         </div>
 
         <footer className="mag-colophon">
-          <span>TravelBeaver 河狸漫旅 · 个人旅行计划与影像集锦</span>
+          <span>海狸旅行 TravelBeaver · 个人旅行计划与影像集锦</span>
           <span>
             编辑：{user?.name || '河狸旅人'} · 生成于 {new Date().toLocaleDateString('zh-CN')}
           </span>

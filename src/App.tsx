@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Calendar, CheckCircle2, MapPin, Users } from 'lucide-react'
 import { AuthModal } from './components/AuthModal'
+import { ExploreView } from './components/ExploreView'
 import { Header } from './components/Header'
 import { HighlightReelView } from './components/HighlightReelView'
 import { ItineraryView } from './components/ItineraryView'
@@ -15,7 +16,10 @@ import { SEED_PHOTOS, SEED_TRIPS } from './data/seedTrips'
 import type {
   ActiveView,
   AuthConfig,
+  ExplorePlace,
+  MapEngine,
   ToastMessage,
+  TravelMode,
   TravelPhoto,
   TravelStop,
   Trip,
@@ -48,6 +52,8 @@ export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('itinerary')
   const [activeDay, setActiveDay] = useState<number | 'all'>('all')
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null)
+  const [mapEngine, setMapEngine] = useState<MapEngine>('osm')
+  const [travelMode, setTravelMode] = useState<TravelMode>('driving')
   const [photos, setPhotos] = useState<TravelPhoto[]>(SEED_PHOTOS)
 
   // Modals
@@ -329,6 +335,10 @@ export default function App() {
             trip={activeTrip}
             activeDay={activeDay}
             selectedStopId={selectedStopId}
+            mapEngine={mapEngine}
+            travelMode={travelMode}
+            onChangeMapEngine={setMapEngine}
+            onChangeTravelMode={setTravelMode}
             onChangeDay={setActiveDay}
             onSelectStop={setSelectedStopId}
             onToggleDone={handleToggleDone}
@@ -344,6 +354,41 @@ export default function App() {
             }}
             onReorderStops={handleReorderStops}
             onOpenImport={() => setImportOpen(true)}
+          />
+        )}
+
+        {activeView === 'explore' && (
+          <ExploreView
+            trip={activeTrip}
+            mapEngine={mapEngine}
+            travelMode={travelMode}
+            onChangeMapEngine={setMapEngine}
+            onChangeTravelMode={setTravelMode}
+            onAddPlaceToTrip={(place: ExplorePlace, dayIdx: number) => {
+              const existingCount = activeTrip.stops.filter((s) => s.dayIndex === dayIdx).length
+              const newStop: TravelStop = {
+                id: `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                dayIndex: dayIdx,
+                order: existingCount,
+                title: place.title,
+                subtitle: place.subtitle,
+                category: place.category,
+                status: 'planned',
+                lat: place.lat,
+                lng: place.lng,
+                address: place.address,
+                startTime: `${String(Math.min(20, 9 + existingCount * 2)).padStart(2, '0')}:00`,
+                durationMinutes: place.category === 'food' ? 75 : 90,
+                cost: 0,
+                currency: activeTrip.currency,
+                notes: place.notes,
+                googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`,
+                source: 'manual',
+              }
+              handleSaveStop(newStop)
+              notify(`已将「${place.title}」加入 Day ${dayIdx + 1}`, 'success')
+            }}
+            onNotify={notify}
           />
         )}
 

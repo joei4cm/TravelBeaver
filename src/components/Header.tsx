@@ -9,6 +9,7 @@ import {
   LogOut,
   MapPinPlus,
   Plus,
+  Search,
   Settings,
   Sparkles,
 } from 'lucide-react'
@@ -31,6 +32,7 @@ interface HeaderProps {
 
 const VIEW_ITEMS: { id: ActiveView; label: string; icon: typeof Compass }[] = [
   { id: 'itinerary', label: '行程与地图', icon: Compass },
+  { id: 'explore', label: '发现探索', icon: Search },
   { id: 'week', label: '周历视图', icon: CalendarDays },
   { id: 'month', label: '月历视图', icon: Calendar },
   { id: 'photos', label: '旅途相册', icon: Camera },
@@ -79,8 +81,8 @@ export function Header({
           >
             <BrandMark size={32} />
             <div>
-              <div className="brand-name">TravelBeaver</div>
-              <div className="brand-sub">河狸漫旅 · 手帐</div>
+              <div className="brand-name">海狸旅行</div>
+              <div className="brand-sub">TravelBeaver</div>
             </div>
           </button>
 

@@ -146,7 +146,7 @@ export function AuthModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <BrandMark size={38} />
             <div>
-              <h2 className="modal-title">登录 TravelBeaver 河狸漫旅</h2>
+              <h2 className="modal-title">登录海狸旅行</h2>
               <p className="modal-sub">通过 Gmail 或 GitHub 开启你的专属旅行空间</p>
             </div>
           </div>
