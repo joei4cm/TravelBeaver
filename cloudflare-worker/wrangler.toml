@@ -1,0 +1,12 @@
+name = "travelbeaver-api"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://joei4cm.github.io"
+FRONTEND_URL = "https://joei4cm.github.io/TravelBeaver/"
+
+# 可选：如果需要跨设备云端同步行程，请先创建 KV 命名空间并取消下面注释：
+# [[kv_namespaces]]
+# binding = "TRIPS_KV"
+# id = "替换为你的_KV_NAMESPACE_ID"

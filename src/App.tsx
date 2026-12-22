@@ -79,6 +79,30 @@ export default function App() {
     [],
   )
 
+  // Handle Cloudflare Worker OAuth redirect callback (#auth_token=...)
+  useEffect(() => {
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+    const hash = window.location.hash
+    if (!apiBase || !hash.includes('auth_token=')) return
+    const match = hash.match(/auth_token=([^&]+)/)
+    if (!match) return
+    const token = decodeURIComponent(match[1])
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    localStorage.setItem('travelbeaver_cf_token', token)
+    fetch(`${apiBase}/api/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          saveSession({ ...data.user, signedInAt: new Date().toISOString() })
+          setUser({ ...data.user, signedInAt: new Date().toISOString() })
+          notify(`已通过 ${data.user.provider === 'google' ? 'Google' : 'GitHub'} 授权登录`, 'success')
+        }
+      })
+      .catch(() => {})
+  }, [notify])
+
   // Load user-uploaded photos from IndexedDB on mount
   useEffect(() => {
     getAllStoredPhotos().then((stored) => {

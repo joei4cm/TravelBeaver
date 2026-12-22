@@ -264,6 +264,7 @@ export function AuthModal({
   }
 
   const originStr = typeof window !== 'undefined' ? window.location.origin : 'https://joei4cm.github.io'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -288,6 +289,10 @@ export function AuthModal({
                 id="auth-choose-google"
                 className="auth-provider-btn"
                 onClick={() => {
+                  if (apiBase) {
+                    window.location.href = `${apiBase}/auth/google/login`
+                    return
+                  }
                   setError('')
                   setStep('google')
                 }}
@@ -298,9 +303,11 @@ export function AuthModal({
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 600, fontSize: 14 }}>使用 Gmail / Google 账号登录</div>
                   <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                    {authConfig.googleClientId
-                      ? '已绑定 Google OAuth Client ID · 支持官方一键授权登录'
-                      : '支持绑定真实 Google OAuth Client ID，或使用本地邮箱空间'}
+                    {apiBase
+                      ? '已连接 Cloudflare OAuth · 点击直接跳转 Google 官方授权'
+                      : authConfig.googleClientId
+                        ? '已绑定 Google OAuth Client ID · 支持官方一键授权登录'
+                        : '支持绑定真实 Google OAuth Client ID，或使用本地邮箱空间'}
                   </div>
                 </div>
                 <Mail size={16} style={{ opacity: 0.45 }} />
@@ -310,6 +317,10 @@ export function AuthModal({
                 id="auth-choose-github"
                 className="auth-provider-btn"
                 onClick={() => {
+                  if (apiBase) {
+                    window.location.href = `${apiBase}/auth/github/login`
+                    return
+                  }
                   setError('')
                   setStep('github')
                 }}
@@ -320,7 +331,9 @@ export function AuthModal({
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 600, fontSize: 14 }}>使用 GitHub 账号登录</div>
                   <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                    自动同步你的 GitHub 公开头像与昵称
+                    {apiBase
+                      ? '已连接 Cloudflare OAuth · 点击直接跳转 GitHub 官方授权'
+                      : '自动同步你的 GitHub 公开头像与昵称'}
                   </div>
                 </div>
                 <CheckCircle2 size={16} style={{ opacity: 0.45 }} />

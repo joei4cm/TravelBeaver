@@ -23,11 +23,16 @@ export function saveSession(user: UserProfile | null): void {
 }
 
 export function loadAuthConfig(): AuthConfig {
+  const envGoogleId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() || undefined
   try {
     const raw = localStorage.getItem(KEY_AUTH_CFG)
-    return raw ? (JSON.parse(raw) as AuthConfig) : {}
+    const saved = raw ? (JSON.parse(raw) as AuthConfig) : {}
+    return {
+      ...saved,
+      googleClientId: saved.googleClientId || envGoogleId,
+    }
   } catch {
-    return {}
+    return { googleClientId: envGoogleId }
   }
 }
 
