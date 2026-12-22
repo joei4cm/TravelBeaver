@@ -1,18 +1,53 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
-import type { MapEngine, RouteResult, TravelMode, TravelStop } from '../types/travel'
+import {
+  Copy,
+  Flag,
+  MapPinPlus,
+  Navigation,
+  Trash2,
+  X,
+} from 'lucide-react'
+import type {
+  ExplorePlace,
+  MapEngine,
+  RouteResult,
+  TravelMode,
+  TravelStop,
+} from '../types/travel'
 import { CATEGORY_META, getDayColor } from '../utils/format'
-import { fetchRoadRoute, TRAVEL_MODE_META } from '../utils/routing'
+import {
+  buildGoogleMapsDirectionsUrl,
+  fetchRoadRoute,
+  formatRouteDuration,
+  TRAVEL_MODE_META,
+} from '../utils/routing'
 
 interface MapViewProps {
   stops: TravelStop[]
   activeDay: number | 'all'
   selectedStopId: string | null
   onSelectStop: (stopId: string) => void
+  onPickCoordinate?: (place: ExplorePlace) => void
+  onCopyText?: (text: string) => void
   mapEngine?: MapEngine
   travelMode?: TravelMode
   onRouteLoaded?: (result: RouteResult | null, loading: boolean) => void
   compact?: boolean
+}
+
+interface CoordPoint {
+  lat: number
+  lng: number
+  label?: string
+  address?: string
+}
+
+interface ContextMenuState {
+  x: number
+  y: number
+  lat: number
+  lng: number
 }
 
 const TILE_CONFIG: Record<MapEngine, { url: string; attribution: string; maxZoom: number }> = {
@@ -28,25 +63,54 @@ const TILE_CONFIG: Record<MapEngine, { url: string; attribution: string; maxZoom
   },
 }
 
+async function reverseGeocode(lat: number, lng: number): Promise<{ title: string; address: string }> {
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=17`,
+      { headers: { 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' } },
+    )
+    if (!res.ok) throw new Error('rev failed')
+    const data = await res.json()
+    const addr = data?.display_name || ''
+    const title = data?.name || addr.split(',')[0]?.trim() || `地图选点 (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+    return { title, address: addr }
+  } catch {
+    return {
+      title: `地图选点 (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+      address: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+    }
+  }
+}
+
 export function MapView({
   stops,
   activeDay,
   selectedStopId,
   onSelectStop,
-  mapEngine = 'osm',
+  onPickCoordinate,
+  onCopyText,
+  mapEngine = 'google',
   travelMode = 'driving',
   onRouteLoaded,
   compact = false,
 }: MapViewProps) {
+  const wrapperRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const osmLayerRef = useRef<L.TileLayer | null>(null)
   const googleLayerRef = useRef<L.TileLayer | null>(null)
   const markersLayerRef = useRef<L.LayerGroup | null>(null)
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
+  const customLayerRef = useRef<L.LayerGroup | null>(null)
   const requestIdRef = useRef(0)
 
-  // Initialize Leaflet map once with TWO persistent panes (OSM & Google)
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
+  const [selectedPoint, setSelectedPoint] = useState<CoordPoint | null>(null)
+  const [originPt, setOriginPt] = useState<CoordPoint | null>(null)
+  const [destPt, setDestPt] = useState<CoordPoint | null>(null)
+  const [customRoute, setCustomRoute] = useState<RouteResult | null>(null)
+
+  // Initialize Leaflet map once with persistent OSM & Google panes
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
 
@@ -80,9 +144,35 @@ export function MapView({
 
     routeLayerRef.current = L.layerGroup().addTo(map)
     markersLayerRef.current = L.layerGroup().addTo(map)
+    customLayerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
 
-    // Ensure Leaflet measures container cleanly after mount animation
+    if (!compact) {
+      // Left-click: pick a location on the map
+      map.on('click', (e: L.LeafletMouseEvent) => {
+        setContextMenu(null)
+        const { lat, lng } = e.latlng
+        setSelectedPoint({ lat, lng, label: `${lat.toFixed(4)}, ${lng.toFixed(4)}` })
+        reverseGeocode(lat, lng).then((info) => {
+          setSelectedPoint((prev) =>
+            prev && Math.abs(prev.lat - lat) < 0.0001 && Math.abs(prev.lng - lng) < 0.0001
+              ? { lat, lng, label: info.title, address: info.address }
+              : prev,
+          )
+        })
+      })
+
+      // Right-click: open custom context menu for origin/destination/add/copy
+      map.on('contextmenu', (e: L.LeafletMouseEvent) => {
+        e.originalEvent.preventDefault()
+        const rect = wrapperRef.current?.getBoundingClientRect()
+        if (!rect) return
+        const x = Math.min(Math.max(12, e.originalEvent.clientX - rect.left), rect.width - 208)
+        const y = Math.min(Math.max(12, e.originalEvent.clientY - rect.top), rect.height - 230)
+        setContextMenu({ x, y, lat: e.latlng.lat, lng: e.latlng.lng })
+      })
+    }
+
     setTimeout(() => map.invalidateSize(), 120)
 
     return () => {
@@ -92,17 +182,17 @@ export function MapView({
       googleLayerRef.current = null
       markersLayerRef.current = null
       routeLayerRef.current = null
+      customLayerRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact])
 
-  // Switch visibility instantly between persistent OSM & Google panes (zero blank screens!)
+  // Switch tile engine cleanly via persistent panes
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
     const osmPane = map.getPane('osmPane')
     const googlePane = map.getPane('googlePane')
-
     if (osmPane && googlePane) {
       if (mapEngine === 'google') {
         osmPane.style.opacity = '0'
@@ -120,7 +210,6 @@ export function MapView({
         osmLayerRef.current?.redraw()
       }
     }
-
     if (map.attributionControl) {
       map.attributionControl.removeAttribution(TILE_CONFIG.osm.attribution)
       map.attributionControl.removeAttribution(TILE_CONFIG.google.attribution)
@@ -128,7 +217,96 @@ export function MapView({
     }
   }, [mapEngine])
 
-  // Draw markers + fetch real road-following routes per day
+  // Draw custom selected pin + A/B origin-destination markers + custom A->B route
+  useEffect(() => {
+    const group = customLayerRef.current
+    if (!group || compact) return
+    group.clearLayers()
+
+    if (selectedPoint) {
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="width:16px;height:16px;border-radius:50%;background:#1F2421;border:3px solid #FFFDF9;box-shadow:0 2px 10px rgba(0,0,0,0.35);"></div>`,
+        iconSize: [16, 16],
+        iconAnchor: [8, 8],
+      })
+      L.marker([selectedPoint.lat, selectedPoint.lng], { icon }).addTo(group)
+    }
+
+    if (originPt) {
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="tb-marker" style="background:#2D5A4A"><span>起</span></div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 29],
+      })
+      L.marker([originPt.lat, originPt.lng], { icon }).addTo(group)
+    }
+
+    if (destPt) {
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="tb-marker" style="background:#C2593F"><span>终</span></div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 29],
+      })
+      L.marker([destPt.lat, destPt.lng], { icon }).addTo(group)
+    }
+
+    if (originPt && destPt) {
+      const tempStops: TravelStop[] = [
+        {
+          id: 'tmp-a',
+          dayIndex: 0,
+          order: 0,
+          title: originPt.label || '起点',
+          category: 'sight',
+          status: 'planned',
+          lat: originPt.lat,
+          lng: originPt.lng,
+          startTime: '09:00',
+          durationMinutes: 30,
+        },
+        {
+          id: 'tmp-b',
+          dayIndex: 0,
+          order: 1,
+          title: destPt.label || '终点',
+          category: 'sight',
+          status: 'planned',
+          lat: destPt.lat,
+          lng: destPt.lng,
+          startTime: '10:00',
+          durationMinutes: 60,
+        },
+      ]
+      let cancelled = false
+      fetchRoadRoute(tempStops, travelMode).then((res) => {
+        if (cancelled || !customLayerRef.current) return
+        setCustomRoute(res)
+        L.polyline(res.coordinates, {
+          color: '#FFFDF9',
+          weight: 8,
+          opacity: 0.92,
+          lineCap: 'round',
+        }).addTo(customLayerRef.current)
+        L.polyline(res.coordinates, {
+          color: '#1F2421',
+          weight: 4.5,
+          opacity: 0.95,
+          dashArray: travelMode === 'walking' ? '3 8' : travelMode === 'cycling' ? '10 6' : undefined,
+          lineCap: 'round',
+        }).addTo(customLayerRef.current)
+      })
+      return () => {
+        cancelled = true
+      }
+    } else {
+      setCustomRoute(null)
+    }
+  }, [selectedPoint, originPt, destPt, travelMode, compact])
+
+  // Draw itinerary markers + fetch real road-following routes per day
   useEffect(() => {
     const map = mapRef.current
     const markersGroup = markersLayerRef.current
@@ -187,9 +365,7 @@ export function MapView({
     if (selectedStopId && !compact) {
       const target = visibleStops.find((s) => s.id === selectedStopId)
       if (target) {
-        map.flyTo([target.lat, target.lng], Math.max(map.getZoom(), 14), {
-          duration: 0.5,
-        })
+        map.flyTo([target.lat, target.lng], Math.max(map.getZoom(), 14), { duration: 0.5 })
       }
     } else if (allLatLngs.length === 1) {
       map.setView(allLatLngs[0], 13)
@@ -266,5 +442,232 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stops, activeDay, selectedStopId, travelMode, compact])
 
-  return <div ref={containerRef} className="map-container" />
+  async function handleAddPoint(lat: number, lng: number, presetLabel?: string, presetAddress?: string) {
+    const info = presetLabel
+      ? { title: presetLabel, address: presetAddress || '' }
+      : await reverseGeocode(lat, lng)
+    onPickCoordinate?.({
+      id: `pick-${Date.now()}`,
+      title: info.title,
+      subtitle: info.address || undefined,
+      category: 'sight',
+      lat,
+      lng,
+      address: info.address || undefined,
+      audiences: ['solo', 'couple'],
+      notes: info.address ? `坐标：${lat.toFixed(5)}, ${lng.toFixed(5)}\n地址：${info.address}` : undefined,
+      source: 'osm_live',
+    })
+    setContextMenu(null)
+    setSelectedPoint(null)
+  }
+
+  return (
+    <div ref={wrapperRef} style={{ position: 'relative', flex: 1, width: '100%', height: '100%' }}>
+      <div ref={containerRef} className="map-container" />
+
+      {/* Left-click quick action card */}
+      {!compact && selectedPoint && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 58,
+            left: 14,
+            zIndex: 520,
+            maxWidth: 320,
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-md)',
+            background: 'rgba(255, 253, 249, 0.96)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid var(--border-default)',
+            boxShadow: 'var(--shadow-md)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600, fontSize: 13 }}>{selectedPoint.label}</div>
+              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }} className="tabular-nums">
+                {selectedPoint.lat.toFixed(5)}, {selectedPoint.lng.toFixed(5)}
+              </div>
+            </div>
+            <button
+              className="icon-btn"
+              style={{ width: 22, height: 22 }}
+              onClick={() => setSelectedPoint(null)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              className="btn btn-primary btn-sm"
+              style={{ height: 27, fontSize: 11.5 }}
+              onClick={() => handleAddPoint(selectedPoint.lat, selectedPoint.lng, selectedPoint.label, selectedPoint.address)}
+            >
+              <MapPinPlus size={12.5} /> 添加到行程
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ height: 27, fontSize: 11.5 }}
+              onClick={() => {
+                setOriginPt(selectedPoint)
+                setSelectedPoint(null)
+              }}
+            >
+              设为起点
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ height: 27, fontSize: 11.5 }}
+              onClick={() => {
+                setDestPt(selectedPoint)
+                setSelectedPoint(null)
+              }}
+            >
+              设为终点
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Custom A → B route bar when both origin & destination are set */}
+      {!compact && (originPt || destPt) && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 58,
+            right: 54,
+            zIndex: 520,
+            padding: '8px 12px',
+            borderRadius: 'var(--radius-full)',
+            background: 'rgba(31, 36, 33, 0.92)',
+            color: '#FFFDF9',
+            fontSize: 12,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            boxShadow: 'var(--shadow-lg)',
+          }}
+        >
+          <Navigation size={13} style={{ color: '#E39782' }} />
+          <span className="tabular-nums">
+            {originPt && destPt && customRoute
+              ? `临时路线 · ${customRoute.distanceKm} km · ${formatRouteDuration(customRoute.durationMin)}`
+              : originPt
+                ? '已设起点，右键再选终点'
+                : '已设终点，右键再选起点'}
+          </span>
+          {originPt && destPt && (
+            <a
+              href={buildGoogleMapsDirectionsUrl(
+                [
+                  { id: 'a', dayIndex: 0, order: 0, title: 'A', category: 'sight', status: 'planned', lat: originPt.lat, lng: originPt.lng, startTime: '09:00', durationMinutes: 30 },
+                  { id: 'b', dayIndex: 0, order: 1, title: 'B', category: 'sight', status: 'planned', lat: destPt.lat, lng: destPt.lng, startTime: '10:00', durationMinutes: 30 },
+                ],
+                travelMode,
+              )}
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: '#F2C19E', fontWeight: 600, textDecoration: 'underline' }}
+            >
+              导航
+            </a>
+          )}
+          <button
+            onClick={() => {
+              setOriginPt(null)
+              setDestPt(null)
+              setCustomRoute(null)
+            }}
+            style={{ color: 'rgba(255,255,255,0.75)', display: 'inline-flex' }}
+            title="清除临时路线"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Right-click editorial context menu */}
+      {!compact && contextMenu && (
+        <div
+          style={{
+            position: 'absolute',
+            left: contextMenu.x,
+            top: contextMenu.y,
+            width: 196,
+            zIndex: 600,
+            padding: 6,
+            borderRadius: 'var(--radius-md)',
+            background: 'rgba(255, 253, 249, 0.98)',
+            backdropFilter: 'blur(14px)',
+            border: '1px solid var(--border-default)',
+            boxShadow: 'var(--shadow-lg)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+          }}
+        >
+          <div style={{ padding: '4px 8px 6px', fontSize: 10.5, color: 'var(--ink-muted)', borderBottom: '1px solid var(--border-subtle)' }} className="tabular-nums">
+            {contextMenu.lat.toFixed(4)}, {contextMenu.lng.toFixed(4)}
+          </div>
+          <button
+            className="user-menu-action"
+            style={{ padding: '7px 8px', fontSize: 12.5 }}
+            onClick={() => handleAddPoint(contextMenu.lat, contextMenu.lng)}
+          >
+            <MapPinPlus size={14} style={{ color: 'var(--accent-terracotta)' }} /> 在此处添加地点
+          </button>
+          <button
+            className="user-menu-action"
+            style={{ padding: '7px 8px', fontSize: 12.5 }}
+            onClick={() => {
+              setOriginPt({ lat: contextMenu.lat, lng: contextMenu.lng, label: '起点' })
+              setContextMenu(null)
+            }}
+          >
+            <Flag size={14} style={{ color: 'var(--accent-pine)' }} /> 设为路线起点
+          </button>
+          <button
+            className="user-menu-action"
+            style={{ padding: '7px 8px', fontSize: 12.5 }}
+            onClick={() => {
+              setDestPt({ lat: contextMenu.lat, lng: contextMenu.lng, label: '终点' })
+              setContextMenu(null)
+            }}
+          >
+            <Navigation size={14} style={{ color: 'var(--accent-terracotta)' }} /> 设为路线终点
+          </button>
+          <button
+            className="user-menu-action"
+            style={{ padding: '7px 8px', fontSize: 12.5 }}
+            onClick={() => {
+              const txt = `${contextMenu.lat.toFixed(6)}, ${contextMenu.lng.toFixed(6)}`
+              navigator.clipboard?.writeText(txt).catch(() => {})
+              onCopyText?.(`已复制坐标：${txt}`)
+              setContextMenu(null)
+            }}
+          >
+            <Copy size={14} /> 复制经纬度坐标
+          </button>
+          {(originPt || destPt) && (
+            <button
+              className="user-menu-action"
+              style={{ padding: '7px 8px', fontSize: 12.5, color: '#a32e22' }}
+              onClick={() => {
+                setOriginPt(null)
+                setDestPt(null)
+                setCustomRoute(null)
+                setContextMenu(null)
+              }}
+            >
+              <Trash2 size={14} /> 清除起终点路线
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }

@@ -36,6 +36,7 @@ import {
   upsertCloudTrip,
 } from './utils/cloudApi'
 import { addDays, computeTripStats, formatCurrency } from './utils/format'
+import { loadLanguage, MESSAGES, saveLanguage, type AppLang } from './utils/i18n'
 import {
   deleteStoredPhoto,
   getAllStoredPhotos,
@@ -62,9 +63,23 @@ export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('itinerary')
   const [activeDay, setActiveDay] = useState<number | 'all'>('all')
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null)
-  const [mapEngine, setMapEngine] = useState<MapEngine>('osm')
+  const [lang, setLang] = useState<AppLang>(() => loadLanguage())
+  const [mapEngine, setMapEngine] = useState<MapEngine>('google')
   const [travelMode, setTravelMode] = useState<TravelMode>('driving')
   const [photos, setPhotos] = useState<TravelPhoto[]>(SEED_PHOTOS)
+  const t = MESSAGES[lang]
+
+  const handleChangeLang = useCallback((nextLang: AppLang) => {
+    setLang(nextLang)
+    saveLanguage(nextLang)
+    document.documentElement.lang = nextLang
+    document.title =
+      nextLang === 'en'
+        ? 'TravelBeaver — Editorial Travel Planner & Highlight Journal'
+        : nextLang === 'ja'
+          ? 'ビーバー旅 TravelBeaver — 上質な旅行プラン・思い出アルバム'
+          : '海狸旅行 TravelBeaver — 优雅的旅行计划与集锦手帐'
+  }, [])
 
   // Modals
   const [authOpen, setAuthOpen] = useState(false)
@@ -365,10 +380,12 @@ export default function App() {
   return (
     <div className="app-shell">
       <Header
+        lang={lang}
         trips={trips}
         activeTrip={activeTrip}
         activeView={activeView}
         user={user}
+        onChangeLang={handleChangeLang}
         onSelectTrip={(id) => {
           setActiveTripId(id)
           setActiveDay('all')
@@ -401,11 +418,11 @@ export default function App() {
                   <span>·</span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} className="tabular-nums">
                     <Calendar size={13} /> {activeTrip.startDate} —{' '}
-                    {addDays(activeTrip.startDate, activeTrip.days - 1)}（{activeTrip.days} 天）
+                    {addDays(activeTrip.startDate, activeTrip.days - 1)}（{activeTrip.days} {t.daysSuffix}）
                   </span>
                   <span>·</span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <Users size={13} /> {activeTrip.travelers} 人
+                    <Users size={13} /> {activeTrip.travelers} {t.peopleSuffix}
                   </span>
                 </div>
                 <h1 className="trip-strip-title">{activeTrip.title}</h1>
@@ -415,17 +432,17 @@ export default function App() {
             <div className="trip-strip-stats">
               <div className="stat-mini">
                 <span className="stat-mini-value tabular-nums">{stats.totalStops}</span>
-                <span className="stat-mini-label">地点</span>
+                <span className="stat-mini-label">{t.statStops}</span>
               </div>
               <div className="stat-mini">
                 <span className="stat-mini-value tabular-nums">{stats.totalKm} km</span>
-                <span className="stat-mini-label">预计里程</span>
+                <span className="stat-mini-label">{t.statDistance}</span>
               </div>
               <div className="stat-mini">
                 <span className="stat-mini-value tabular-nums">
                   {formatCurrency(stats.totalBudget, activeTrip.currency)}
                 </span>
-                <span className="stat-mini-label">预估预算</span>
+                <span className="stat-mini-label">{t.statBudget}</span>
               </div>
               <div className="progress-bar-wrap">
                 <div
@@ -438,7 +455,7 @@ export default function App() {
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <CheckCircle2 size={11.5} style={{ color: 'var(--accent-pine)' }} />
-                    完成进度
+                    {t.statProgress}
                   </span>
                   <span className="tabular-nums">{stats.progressPct}%</span>
                 </div>
@@ -455,6 +472,7 @@ export default function App() {
 
         {activeView === 'itinerary' && (
           <ItineraryView
+            lang={lang}
             trip={activeTrip}
             activeDay={activeDay}
             selectedStopId={selectedStopId}
@@ -474,6 +492,31 @@ export default function App() {
               setEditingStop(null)
               setDefaultStopDay(dayIdx)
               setStopModalOpen(true)
+            }}
+            onPickSearchedPlace={(place, dayIdx) => {
+              const nextOrder = activeTrip.stops.filter((s) => s.dayIndex === dayIdx).length
+              setEditingStop({
+                id: `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                dayIndex: dayIdx,
+                order: nextOrder,
+                title: place.title,
+                subtitle: place.subtitle,
+                category: place.category,
+                status: 'planned',
+                lat: place.lat,
+                lng: place.lng,
+                address: place.address,
+                startTime: `${String(Math.min(20, 9 + nextOrder * 2)).padStart(2, '0')}:00`,
+                durationMinutes: place.category === 'food' ? 75 : 90,
+                cost: 0,
+                currency: activeTrip.currency,
+                notes: place.notes,
+                googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`,
+                source: 'manual',
+              })
+              setDefaultStopDay(dayIdx)
+              setStopModalOpen(true)
+              notify(`已继承「${place.title}」的地点信息，请确认后保存`, 'info')
             }}
             onReorderStops={handleReorderStops}
             onOpenImport={() => setImportOpen(true)}
@@ -617,14 +660,11 @@ export default function App() {
 
       <SettingsModal
         open={settingsOpen}
-        authConfig={authConfig}
+        lang={lang}
         trips={trips}
         onClose={() => setSettingsOpen(false)}
-        onSaveAuthConfig={(cfg) => {
-          setAuthConfig(cfg)
-          saveAuthConfig(cfg)
-          notify('偏好设置已保存', 'success')
-        }}
+        onChangeLang={handleChangeLang}
+        onSaved={() => notify(lang === 'en' ? 'Settings saved' : lang === 'ja' ? '設定を保存しました' : '偏好设置已保存', 'success')}
         onImportBackup={(restored) => {
           setTrips(restored)
           setActiveTripId(restored[0].id)

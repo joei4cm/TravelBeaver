@@ -15,13 +15,16 @@ import {
   Sparkles,
 } from 'lucide-react'
 import type { ActiveView, Trip, UserProfile } from '../types/travel'
+import { LANG_LABELS, MESSAGES, type AppLang } from '../utils/i18n'
 import { BrandMark } from './BrandMark'
 
 interface HeaderProps {
+  lang: AppLang
   trips: Trip[]
   activeTrip: Trip
   activeView: ActiveView
   user: UserProfile | null
+  onChangeLang: (lang: AppLang) => void
   onSelectTrip: (tripId: string) => void
   onChangeView: (view: ActiveView) => void
   onOpenImport: () => void
@@ -32,20 +35,13 @@ interface HeaderProps {
   onSignOut: () => void
 }
 
-const VIEW_ITEMS: { id: ActiveView; label: string; icon: typeof Compass }[] = [
-  { id: 'itinerary', label: '行程与地图', icon: Compass },
-  { id: 'explore', label: '发现探索', icon: Search },
-  { id: 'week', label: '周历视图', icon: CalendarDays },
-  { id: 'month', label: '月历视图', icon: Calendar },
-  { id: 'photos', label: '旅途相册', icon: Camera },
-  { id: 'highlight', label: '旅行集锦', icon: Sparkles },
-]
-
 export function Header({
+  lang,
   trips,
   activeTrip,
   activeView,
   user,
+  onChangeLang,
   onSelectTrip,
   onChangeView,
   onOpenImport,
@@ -59,6 +55,16 @@ export function Header({
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const tripMenuRef = useRef<HTMLDivElement>(null)
   const userMenuRef = useRef<HTMLDivElement>(null)
+  const t = MESSAGES[lang]
+
+  const viewItems: { id: ActiveView; label: string; icon: typeof Compass }[] = [
+    { id: 'itinerary', label: t.navItinerary, icon: Compass },
+    { id: 'explore', label: t.navExplore, icon: Search },
+    { id: 'week', label: t.navWeek, icon: CalendarDays },
+    { id: 'month', label: t.navMonth, icon: Calendar },
+    { id: 'photos', label: t.navPhotos, icon: Camera },
+    { id: 'highlight', label: t.navHighlight, icon: Sparkles },
+  ]
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -73,6 +79,12 @@ export function Header({
     return () => document.removeEventListener('mousedown', handleOutside)
   }, [])
 
+  function cycleLanguage() {
+    const order: AppLang[] = ['zh-CN', 'en', 'ja']
+    const next = order[(order.indexOf(lang) + 1) % order.length]
+    onChangeLang(next)
+  }
+
   return (
     <>
       <header className="top-header">
@@ -84,7 +96,7 @@ export function Header({
           >
             <BrandMark size={32} />
             <div>
-              <div className="brand-name">海狸旅行</div>
+              <div className="brand-name">{t.brandName}</div>
               <div className="brand-sub">TravelBeaver</div>
             </div>
           </button>
@@ -109,21 +121,23 @@ export function Header({
 
             {tripMenuOpen && (
               <div className="trip-menu" role="menu">
-                <div className="trip-menu-label">我的旅行计划 ({trips.length})</div>
-                {trips.map((t) => (
+                <div className="trip-menu-label">
+                  {t.myTrips} ({trips.length})
+                </div>
+                {trips.map((tripItem) => (
                   <button
-                    key={t.id}
-                    className={`trip-menu-item ${t.id === activeTrip.id ? 'active' : ''}`}
+                    key={tripItem.id}
+                    className={`trip-menu-item ${tripItem.id === activeTrip.id ? 'active' : ''}`}
                     onClick={() => {
-                      onSelectTrip(t.id)
+                      onSelectTrip(tripItem.id)
                       setTripMenuOpen(false)
                     }}
                   >
-                    <img src={t.coverImage} alt={t.title} />
+                    <img src={tripItem.coverImage} alt={tripItem.title} />
                     <div className="trip-menu-meta">
-                      <div className="trip-menu-name">{t.title}</div>
+                      <div className="trip-menu-name">{tripItem.title}</div>
                       <div className="trip-menu-sub">
-                        {t.startDate} · {t.days} 天 · {t.stops.length} 处地点
+                        {tripItem.startDate} · {tripItem.days} {t.daysSuffix} · {tripItem.stops.length} {t.statStops}
                       </div>
                     </div>
                   </button>
@@ -137,7 +151,7 @@ export function Header({
                       onOpenNewTrip()
                     }}
                   >
-                    <Plus size={14} /> 新建空白行程
+                    <Plus size={14} /> {t.newTrip}
                   </button>
                 </div>
               </div>
@@ -145,8 +159,8 @@ export function Header({
           </div>
         </div>
 
-        <nav className="view-tabs desktop-view-tabs" aria-label="视图切换">
-          {VIEW_ITEMS.map(({ id, label, icon: Icon }) => (
+        <nav className="view-tabs desktop-view-tabs" aria-label="View navigation">
+          {viewItems.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               id={`nav-tab-${id}`}
@@ -161,13 +175,30 @@ export function Header({
 
         <div className="header-right">
           <button
+            id="btn-lang-switch"
+            className="btn btn-ghost btn-sm"
+            style={{
+              height: 32,
+              padding: '0 9px',
+              fontSize: 12,
+              fontWeight: 600,
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-surface)',
+            }}
+            onClick={cycleLanguage}
+            title="Switch Language / 切换语言 / 言語切替"
+          >
+            {LANG_LABELS[lang].short}
+          </button>
+
+          <button
             id="btn-open-share"
             className="btn btn-secondary btn-sm"
             onClick={onOpenShare}
-            title="分享与多人协作"
+            title={t.btnCollaborate}
           >
             <Share2 size={14} />
-            <span className="hide-xs">协作</span>
+            <span className="hide-xs">{t.btnCollaborate}</span>
           </button>
 
           <button
@@ -176,7 +207,7 @@ export function Header({
             onClick={onOpenImport}
           >
             <MapPinPlus size={14} />
-            <span className="hide-xs">导入地点</span>
+            <span className="hide-xs">{t.btnImportPlaces}</span>
           </button>
 
           {user ? (
@@ -232,10 +263,10 @@ export function Header({
                       </div>
                       <div style={{ fontSize: 10.5, color: 'var(--accent-pine)', marginTop: 2 }}>
                         {user.provider === 'google'
-                          ? 'Gmail 账号已连接'
+                          ? 'Google'
                           : user.provider === 'github'
-                            ? 'GitHub 账号已连接'
-                            : '本地旅人模式'}
+                            ? 'GitHub'
+                            : 'Local'}
                       </div>
                     </div>
                   </div>
@@ -246,7 +277,7 @@ export function Header({
                       onOpenAuth()
                     }}
                   >
-                    <LogIn size={15} /> 切换 Gmail / GitHub 账号
+                    <LogIn size={15} /> {t.switchAccount}
                   </button>
                   <button
                     className="user-menu-action"
@@ -255,7 +286,7 @@ export function Header({
                       onOpenSettings()
                     }}
                   >
-                    <Settings size={15} /> 偏好设置与数据备份
+                    <Settings size={15} /> {t.settings}
                   </button>
                   <button
                     className="user-menu-action"
@@ -265,7 +296,7 @@ export function Header({
                       onSignOut()
                     }}
                   >
-                    <LogOut size={15} /> 退出登录
+                    <LogOut size={15} /> {t.logout}
                   </button>
                 </div>
               )}
@@ -276,15 +307,15 @@ export function Header({
               className="btn btn-secondary btn-sm"
               onClick={onOpenAuth}
             >
-              <LogIn size={14} /> 登录
+              <LogIn size={14} /> {t.btnLogin}
             </button>
           )}
         </div>
       </header>
 
       {/* Mobile bottom tab bar */}
-      <nav className="mobile-view-bar" aria-label="移动端视图切换">
-        {VIEW_ITEMS.map(({ id, label, icon: Icon }) => (
+      <nav className="mobile-view-bar" aria-label="Mobile view navigation">
+        {viewItems.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             className={`mobile-view-btn ${activeView === id ? 'active' : ''}`}

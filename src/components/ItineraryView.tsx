@@ -13,26 +13,19 @@ import {
   Plus,
   TrainFront,
 } from 'lucide-react'
-import type { MapEngine, RouteResult, TravelMode, TravelStop, Trip } from '../types/travel'
-import {
-  addDays,
-  CATEGORY_META,
-  formatCurrency,
-  formatDuration,
-  formatShortDate,
-  getDayColor,
-  getWeekdayLabel,
-  haversineKm,
-  STATUS_META,
-} from '../utils/format'
+import type { ExplorePlace, MapEngine, RouteResult, TravelMode, TravelStop, Trip } from '../types/travel'
+import { addDays, CATEGORY_META, formatCurrency, formatDuration, formatShortDate, getDayColor, getWeekdayLabel, haversineKm, STATUS_META } from '../utils/format'
+import { MESSAGES, type AppLang } from '../utils/i18n'
 import {
   buildGoogleMapsDirectionsUrl,
   formatRouteDuration,
   TRAVEL_MODE_META,
 } from '../utils/routing'
+import { MapSearchBox } from './MapSearchBox'
 import { MapView } from './MapView'
 
 interface ItineraryViewProps {
+  lang?: AppLang
   trip: Trip
   activeDay: number | 'all'
   selectedStopId: string | null
@@ -45,11 +38,13 @@ interface ItineraryViewProps {
   onToggleDone: (stopId: string) => void
   onEditStop: (stop: TravelStop) => void
   onAddStop: (dayIndex: number) => void
+  onPickSearchedPlace: (place: ExplorePlace, dayIndex: number) => void
   onReorderStops: (dayIndex: number, fromId: string, toId: string) => void
   onOpenImport: () => void
 }
 
 export function ItineraryView({
+  lang = 'zh-CN',
   trip,
   activeDay,
   selectedStopId,
@@ -62,9 +57,11 @@ export function ItineraryView({
   onToggleDone,
   onEditStop,
   onAddStop,
+  onPickSearchedPlace,
   onReorderStops,
   onOpenImport,
 }: ItineraryViewProps) {
+  const t = MESSAGES[lang]
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
   const [routeInfo, setRouteInfo] = useState<RouteResult | null>(null)
@@ -341,13 +338,13 @@ export function ItineraryView({
       <div className="map-sticky-card">
         <div className="map-overlay-bar" style={{ flexWrap: 'wrap' }}>
           {/* Travel mode switcher */}
-          <div className="map-seg-pill" role="group" aria-label="切换交通方式">
+          <div className="map-seg-pill" role="group" aria-label="Travel mode">
             {(
               [
-                ['driving', '自驾', Car],
-                ['walking', '步行', Footprints],
-                ['cycling', '骑行', Bike],
-                ['transit', '公交', TrainFront],
+                ['driving', t.modeDriving, Car],
+                ['walking', t.modeWalking, Footprints],
+                ['cycling', t.modeCycling, Bike],
+                ['transit', t.modeTransit, TrainFront],
               ] as const
             ).map(([mode, label, Icon]) => (
               <button
@@ -364,29 +361,51 @@ export function ItineraryView({
           </div>
 
           {/* Map engine switcher: OpenStreetMap vs Google Maps */}
-          <div className="map-seg-pill" role="group" aria-label="切换地图引擎">
+          <div className="map-seg-pill" role="group" aria-label="Map engine">
             <button
               id="btn-engine-osm"
               className={`map-seg-btn ${mapEngine === 'osm' ? 'active' : ''}`}
               onClick={() => onChangeMapEngine('osm')}
             >
-              OpenStreetMap
+              {t.mapOsm}
             </button>
             <button
               id="btn-engine-google"
               className={`map-seg-btn ${mapEngine === 'google' ? 'active' : ''}`}
               onClick={() => onChangeMapEngine('google')}
             >
-              Google 地图
+              {t.mapGoogle}
             </button>
           </div>
         </div>
+
+        <MapSearchBox
+          centerLat={
+            trip.stops.length
+              ? trip.stops.reduce((s, x) => s + x.lat, 0) / trip.stops.length
+              : 35.004
+          }
+          centerLng={
+            trip.stops.length
+              ? trip.stops.reduce((s, x) => s + x.lng, 0) / trip.stops.length
+              : 135.768
+          }
+          placeholder={
+            lang === 'en'
+              ? 'Search place on map to inherit info…'
+              : lang === 'ja'
+                ? '地図上でスポット検索して追加…'
+                : '在地图上搜索地点，点击继承信息加入行程…'
+          }
+          onPickPlace={(place) => onPickSearchedPlace(place, currentDayForAdd)}
+        />
 
         <MapView
           stops={trip.stops}
           activeDay={activeDay}
           selectedStopId={selectedStopId}
           onSelectStop={onSelectStop}
+          onPickCoordinate={(place) => onPickSearchedPlace(place, currentDayForAdd)}
           mapEngine={mapEngine}
           travelMode={travelMode}
           onRouteLoaded={(res, loading) => {
@@ -412,12 +431,12 @@ export function ItineraryView({
           />
           <span className="tabular-nums" style={{ fontWeight: 500, color: 'var(--ink-primary)' }}>
             {routeLoading
-              ? '正在查询实时道路路线…'
+              ? t.routingLoading
               : routeInfo
                 ? `${TRAVEL_MODE_META[travelMode].label} · ${routeInfo.distanceKm} km · ${formatRouteDuration(routeInfo.durationMin)}${
-                    routeInfo.isFallback ? ' (估算)' : ''
+                    routeInfo.isFallback ? ' (~)' : ''
                   }`
-                : `${TRAVEL_MODE_META[travelMode].label}路线`}
+                : `${TRAVEL_MODE_META[travelMode].label}`}
           </span>
           {trip.stops.length >= 2 && (
             <a
@@ -437,7 +456,7 @@ export function ItineraryView({
                 fontWeight: 600,
               }}
             >
-              导航 <ExternalLink size={11} />
+              {t.navNavigate} <ExternalLink size={11} />
             </a>
           )}
         </div>
