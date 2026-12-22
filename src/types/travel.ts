@@ -18,17 +18,19 @@ export interface AuthConfig {
 
 export type PlaceCategory =
   | 'sight'
+  | 'museum'
   | 'food'
+  | 'cafe'
   | 'stay'
   | 'transit'
   | 'shop'
   | 'nature'
 
-export type StopStatus = 'planned' | 'active' | 'done' | 'skipped'
+export type StopStatus = 'draft' | 'planned' | 'active' | 'done' | 'skipped'
 
 export interface TravelStop {
   id: string
-  dayIndex: number // 0-based index relative to trip.startDate
+  dayIndex: number // 0-based index relative to trip.startDate; -1 means Draft / 待排期
   order: number
   title: string
   subtitle?: string
@@ -39,6 +41,14 @@ export interface TravelStop {
   address?: string
   startTime: string // "HH:MM"
   durationMinutes: number
+  /** Optional explicit end day (for cross-day transit like overnight flights/trains) */
+  endDayIndex?: number
+  /** Optional explicit arrival / end time "HH:MM" */
+  endTime?: string
+  /** Optional transport subtype for transit stops */
+  transitType?: 'flight' | 'train' | 'bus' | 'ferry' | 'drive' | 'walk' | 'bike'
+  /** Optional collaborator names assigned to this stop */
+  assignees?: string[]
   cost?: number
   currency?: string
   notes?: string
@@ -80,7 +90,7 @@ export interface Trip {
   updatedAt: string
 }
 
-export type ActiveView = 'itinerary' | 'week' | 'month' | 'explore' | 'photos' | 'highlight'
+export type ActiveView = 'itinerary' | 'explore' | 'schedule' | 'photos' | 'highlight'
 
 export type MapEngine = 'osm' | 'google'
 

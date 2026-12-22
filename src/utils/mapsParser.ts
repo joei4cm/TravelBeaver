@@ -7,13 +7,17 @@ function uid(prefix = 'imp'): string {
 
 function guessCategory(text: string): PlaceCategory {
   const lower = text.toLowerCase()
-  if (/(restaurant|cafe|coffee|matcha|ramen|sushi|bar|bistro|bakery|tea|餐厅|咖啡|茶|拉面|寿司|美食|食堂|居酒屋|饭)/.test(lower))
+  if (/(museum|gallery|exhibition|博物馆|美术馆|艺术馆|纪念馆)/.test(lower))
+    return 'museum'
+  if (/(cafe|coffee|matcha|tea|bakery|咖啡|茶|抹茶|甜品|烘焙)/.test(lower))
+    return 'cafe'
+  if (/(restaurant|ramen|sushi|bar|bistro|izakaya|dining|餐厅|餐馆|拉面|寿司|美食|食堂|居酒屋|饭|烤肉|火锅)/.test(lower))
     return 'food'
-  if (/(hotel|ryokan|inn|hostel|resort|villa|airbnb|酒店|旅馆|民宿|温泉|lodge)/.test(lower))
+  if (/(hotel|ryokan|inn|hostel|resort|villa|airbnb|酒店|旅馆|民宿|温泉|lodge|住宿)/.test(lower))
     return 'stay'
-  if (/(station|airport|port|terminal|pier|train|bus|车站|机场|港口|新干线)/.test(lower))
+  if (/(station|airport|port|terminal|pier|train|bus|flight|车站|机场|港口|新干线|地铁|高铁)/.test(lower))
     return 'transit'
-  if (/(market|mall|shop|store|book|street|市场|书店|商店|购物|选物|百货|街)/.test(lower))
+  if (/(market|mall|shop|store|book|department|plaza|市场|书店|商店|商场|购物|选物|百货)/.test(lower))
     return 'shop'
   if (/(park|forest|bamboo|beach|mountain|lake|waterfall|garden|island|公园|竹林|海滩|山|湖|瀑布|庭园|自然)/.test(lower))
     return 'nature'

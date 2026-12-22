@@ -18,11 +18,13 @@ export function saveGoogleMapsApiKey(key: string): void {
 }
 
 function mapGoogleTypesToCategory(types: string[] = []): PlaceCategory {
-  if (types.some((t) => /restaurant|cafe|bakery|bar|food|meal/.test(t))) return 'food'
-  if (types.some((t) => /park|natural_feature|beach|campground/.test(t))) return 'nature'
-  if (types.some((t) => /lodging|hotel|resort/.test(t))) return 'stay'
-  if (types.some((t) => /shopping_mall|store|book_store|clothing/.test(t))) return 'shop'
-  if (types.some((t) => /transit_station|train_station|airport/.test(t))) return 'transit'
+  if (types.some((t) => /museum|art_gallery/.test(t))) return 'museum'
+  if (types.some((t) => /cafe|coffee_shop|tea_house|bakery/.test(t))) return 'cafe'
+  if (types.some((t) => /restaurant|bar|food|meal|bistro|ramen/.test(t))) return 'food'
+  if (types.some((t) => /park|natural_feature|beach|campground|garden/.test(t))) return 'nature'
+  if (types.some((t) => /lodging|hotel|resort|inn|hostel/.test(t))) return 'stay'
+  if (types.some((t) => /shopping_mall|store|book_store|clothing|department_store|market/.test(t))) return 'shop'
+  if (types.some((t) => /transit_station|train_station|subway_station|airport|bus_station|ferry_terminal/.test(t))) return 'transit'
   return 'sight'
 }
 

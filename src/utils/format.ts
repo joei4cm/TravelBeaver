@@ -19,17 +19,20 @@ export const CATEGORY_META: Record<
   { label: string; color: string; bgClass: string }
 > = {
   sight: { label: '景点', color: '#C2593F', bgClass: 'cat-sight' },
-  food: { label: '美食', color: '#B87D3B', bgClass: 'cat-food' },
+  museum: { label: '博物馆', color: '#6E5A7A', bgClass: 'cat-museum' },
+  food: { label: '餐馆', color: '#B87D3B', bgClass: 'cat-food' },
+  cafe: { label: '咖啡茶室', color: '#946B45', bgClass: 'cat-cafe' },
   stay: { label: '住宿', color: '#2D5A4A', bgClass: 'cat-stay' },
   transit: { label: '交通', color: '#436478', bgClass: 'cat-transit' },
-  shop: { label: '购物', color: '#8A4B5C', bgClass: 'cat-shop' },
-  nature: { label: '自然', color: '#4D7357', bgClass: 'cat-nature' },
+  shop: { label: '商场购物', color: '#8A4B5C', bgClass: 'cat-shop' },
+  nature: { label: '自然公园', color: '#4D7357', bgClass: 'cat-nature' },
 }
 
 export const STATUS_META: Record<
   StopStatus,
   { label: string; badgeClass: string }
 > = {
+  draft: { label: '待排期', badgeClass: 'status-draft' },
   planned: { label: '待出发', badgeClass: 'status-planned' },
   active: { label: '进行中', badgeClass: 'status-active' },
   done: { label: '已完成', badgeClass: 'status-done' },

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Calendar,
   CalendarDays,
   ChevronDown,
   Camera,
@@ -60,8 +59,7 @@ export function Header({
   const viewItems: { id: ActiveView; label: string; icon: typeof Compass }[] = [
     { id: 'itinerary', label: t.navItinerary, icon: Compass },
     { id: 'explore', label: t.navExplore, icon: Search },
-    { id: 'week', label: t.navWeek, icon: CalendarDays },
-    { id: 'month', label: t.navMonth, icon: Calendar },
+    { id: 'schedule', label: t.navSchedule, icon: CalendarDays },
     { id: 'photos', label: t.navPhotos, icon: Camera },
     { id: 'highlight', label: t.navHighlight, icon: Sparkles },
   ]

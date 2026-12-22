@@ -10,13 +10,15 @@ interface MapSearchBoxProps {
   centerLng: number
   placeholder?: string
   onPickPlace: (place: ExplorePlace) => void
+  onJumpToPlace?: (place: ExplorePlace) => void
 }
 
 export function MapSearchBox({
   centerLat,
   centerLng,
-  placeholder = '在地图上搜索地点，点击继承信息加入行程…',
+  placeholder = '在地图上搜索地点，回车跳转，右键添加…',
   onPickPlace,
+  onJumpToPlace,
 }: MapSearchBoxProps) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<ExplorePlace[]>([])
@@ -37,6 +39,7 @@ export function MapSearchBox({
       const gPlaces = await searchGooglePlacesLive(q, centerLat, centerLng, gKey)
       if (gPlaces.length) {
         setResults(gPlaces)
+        onJumpToPlace?.(gPlaces[0])
         setLoading(false)
         return
       }
@@ -45,20 +48,20 @@ export function MapSearchBox({
     const hits = await searchGeocodeNominatim(q)
     setLoading(false)
     if (hits.length) {
-      setResults(
-        hits.map((h, i) => ({
-          id: `geo-${Date.now()}-${i}`,
-          title: h.title,
-          subtitle: h.subtitle,
-          category: 'sight',
-          lat: h.lat,
-          lng: h.lng,
-          address: h.subtitle,
-          audiences: ['solo', 'couple'],
-          notes: h.subtitle ? `地址：${h.subtitle}` : '来自实时地图搜索',
-          source: 'osm_live',
-        })),
-      )
+      const mapped: ExplorePlace[] = hits.map((h, i) => ({
+        id: `geo-${Date.now()}-${i}`,
+        title: h.title,
+        subtitle: h.subtitle,
+        category: 'sight',
+        lat: h.lat,
+        lng: h.lng,
+        address: h.subtitle,
+        audiences: ['solo', 'couple'],
+        notes: h.subtitle ? `地址：${h.subtitle}` : '来自实时地图搜索',
+        source: 'osm_live',
+      }))
+      setResults(mapped)
+      onJumpToPlace?.(mapped[0])
     } else {
       setResults([])
       setHint('未找到匹配地点')

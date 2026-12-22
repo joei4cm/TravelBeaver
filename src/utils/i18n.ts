@@ -32,6 +32,7 @@ export const MESSAGES: Record<
     brandName: string
     navItinerary: string
     navExplore: string
+    navSchedule: string
     navWeek: string
     navMonth: string
     navPhotos: string
@@ -89,6 +90,7 @@ export const MESSAGES: Record<
     brandName: '海狸旅行',
     navItinerary: '行程与地图',
     navExplore: '发现探索',
+    navSchedule: '日程视图',
     navWeek: '周历视图',
     navMonth: '月历视图',
     navPhotos: '旅途相册',
@@ -146,6 +148,7 @@ export const MESSAGES: Record<
     brandName: 'TravelBeaver',
     navItinerary: 'Itinerary',
     navExplore: 'Explore',
+    navSchedule: 'Schedule',
     navWeek: 'Week',
     navMonth: 'Month',
     navPhotos: 'Photos',
@@ -203,6 +206,7 @@ export const MESSAGES: Record<
     brandName: 'ビーバー旅',
     navItinerary: '旅程・地図',
     navExplore: 'スポット探索',
+    navSchedule: 'スケジュール',
     navWeek: '週間予定',
     navMonth: '月間予定',
     navPhotos: 'アルバム',

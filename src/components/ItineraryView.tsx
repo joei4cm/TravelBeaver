@@ -9,12 +9,32 @@ import {
   Footprints,
   GripVertical,
   MapPin,
+  Maximize2,
+  Minimize2,
   Pencil,
   Plus,
   TrainFront,
 } from 'lucide-react'
-import type { ExplorePlace, MapEngine, RouteResult, TravelMode, TravelStop, Trip } from '../types/travel'
-import { addDays, CATEGORY_META, formatCurrency, formatDuration, formatShortDate, getDayColor, getWeekdayLabel, haversineKm, STATUS_META } from '../utils/format'
+import type {
+  ExplorePlace,
+  MapEngine,
+  PlaceCategory,
+  RouteResult,
+  TravelMode,
+  TravelStop,
+  Trip,
+} from '../types/travel'
+import {
+  addDays,
+  CATEGORY_META,
+  formatCurrency,
+  formatDuration,
+  formatShortDate,
+  getDayColor,
+  getWeekdayLabel,
+  haversineKm,
+  STATUS_META,
+} from '../utils/format'
 import { MESSAGES, type AppLang } from '../utils/i18n'
 import {
   buildGoogleMapsDirectionsUrl,
@@ -27,20 +47,28 @@ import { MapView } from './MapView'
 interface ItineraryViewProps {
   lang?: AppLang
   trip: Trip
-  activeDay: number | 'all'
+  activeDay: number | 'all' | 'draft'
   selectedStopId: string | null
   mapEngine: MapEngine
   travelMode: TravelMode
   onChangeMapEngine: (engine: MapEngine) => void
   onChangeTravelMode: (mode: TravelMode) => void
-  onChangeDay: (day: number | 'all') => void
+  onChangeDay: (day: number | 'all' | 'draft') => void
   onSelectStop: (stopId: string) => void
   onToggleDone: (stopId: string) => void
   onEditStop: (stop: TravelStop) => void
   onAddStop: (dayIndex: number) => void
-  onPickSearchedPlace: (place: ExplorePlace, dayIndex: number) => void
+  onQuickAddPlace: (place: ExplorePlace, dayIndex: number) => void
   onReorderStops: (dayIndex: number, fromId: string, toId: string) => void
+  onMoveStopToDay: (stopId: string, newDayIndex: number) => void
   onOpenImport: () => void
+}
+
+const MODE_ICON: Record<TravelMode, typeof Car> = {
+  driving: Car,
+  walking: Footprints,
+  cycling: Bike,
+  transit: TrainFront,
 }
 
 export function ItineraryView({
@@ -57,26 +85,40 @@ export function ItineraryView({
   onToggleDone,
   onEditStop,
   onAddStop,
-  onPickSearchedPlace,
+  onQuickAddPlace,
   onReorderStops,
+  onMoveStopToDay,
   onOpenImport,
 }: ItineraryViewProps) {
   const t = MESSAGES[lang]
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
+  const [dragOverDay, setDragOverDay] = useState<number | 'draft' | null>(null)
+  const [catFilter, setCatFilter] = useState<PlaceCategory | 'all'>('all')
   const [routeInfo, setRouteInfo] = useState<RouteResult | null>(null)
   const [routeLoading, setRouteLoading] = useState(false)
+  const [mapMaximized, setMapMaximized] = useState(false)
+  const [focusPoint, setFocusPoint] = useState<{ lat: number; lng: number; label?: string } | null>(null)
 
-  const displayedDays =
-    activeDay === 'all'
-      ? Array.from({ length: trip.days }, (_, i) => i)
-      : [activeDay]
+  const draftCount = trip.stops.filter((s) => s.dayIndex < 0).length
+  const currentDayForAdd = activeDay === 'all' ? 0 : activeDay === 'draft' ? -1 : activeDay
 
-  const currentDayForAdd = activeDay === 'all' ? 0 : activeDay
+  const displayedDays: number[] =
+    activeDay === 'draft'
+      ? [-1]
+      : activeDay === 'all'
+        ? [...(draftCount > 0 ? [-1] : []), ...Array.from({ length: trip.days }, (_, i) => i)]
+        : [activeDay]
+
+  const modeMeta = TRAVEL_MODE_META[travelMode]
+  const ModeIcon = MODE_ICON[travelMode]
+
+  // Categories actually present in the trip for clean filter bar
+  const usedCategories = Array.from(new Set(trip.stops.map((s) => s.category)))
 
   return (
     <div className="itinerary-layout view-enter">
-      {/* Left: Day rail & timeline cards */}
+      {/* Left: Day rail (drag-drop targets) + category filter + timeline cards */}
       <div className="itinerary-panel">
         <div className="day-rail" role="tablist" aria-label="选择日程">
           <button
@@ -84,8 +126,30 @@ export function ItineraryView({
             onClick={() => onChangeDay('all')}
           >
             <span className="day-chip-num">ALL</span>
-            <span className="day-chip-date">全部日程</span>
-            <span className="day-chip-count">{trip.stops.length} 处地点</span>
+            <span className="day-chip-date">{t.allDays}</span>
+            <span className="day-chip-count">{trip.stops.length} 处</span>
+          </button>
+
+          <button
+            className={`day-chip ${activeDay === 'draft' ? 'active' : ''} ${
+              dragOverDay === 'draft' ? 'drop-over' : ''
+            }`}
+            onClick={() => onChangeDay('draft')}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragOverDay('draft')
+            }}
+            onDragLeave={() => setDragOverDay(null)}
+            onDrop={(e) => {
+              e.preventDefault()
+              if (draggingId) onMoveStopToDay(draggingId, -1)
+              setDraggingId(null)
+              setDragOverDay(null)
+            }}
+          >
+            <span className="day-chip-num">DRAFT</span>
+            <span className="day-chip-date">待排期</span>
+            <span className="day-chip-count">{draftCount} 处</span>
           </button>
 
           {Array.from({ length: trip.days }).map((_, d) => {
@@ -94,8 +158,21 @@ export function ItineraryView({
             return (
               <button
                 key={d}
-                className={`day-chip ${activeDay === d ? 'active' : ''}`}
+                className={`day-chip ${activeDay === d ? 'active' : ''} ${
+                  dragOverDay === d ? 'drop-over' : ''
+                }`}
                 onClick={() => onChangeDay(d)}
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setDragOverDay(d)
+                }}
+                onDragLeave={() => setDragOverDay(null)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  if (draggingId) onMoveStopToDay(draggingId, d)
+                  setDraggingId(null)
+                  setDragOverDay(null)
+                }}
               >
                 <span className="day-chip-num" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <span className="day-color-dot" style={{ background: getDayColor(d) }} />
@@ -110,18 +187,46 @@ export function ItineraryView({
           })}
         </div>
 
+        {/* Category filter bar */}
+        {usedCategories.length > 1 && (
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 4 }}>
+            <button
+              className={`badge ${catFilter === 'all' ? 'status-done' : 'status-planned'}`}
+              style={{ cursor: 'pointer', padding: '4px 10px' }}
+              onClick={() => setCatFilter('all')}
+            >
+              全部类型 ({trip.stops.length})
+            </button>
+            {usedCategories.map((c) => {
+              const count = trip.stops.filter((s) => s.category === c).length
+              return (
+                <button
+                  key={c}
+                  className={`badge ${catFilter === c ? CATEGORY_META[c].bgClass : 'status-planned'}`}
+                  style={{
+                    cursor: 'pointer',
+                    padding: '4px 10px',
+                    border: catFilter === c ? `1px solid ${CATEGORY_META[c].color}55` : '1px solid transparent',
+                  }}
+                  onClick={() => setCatFilter(catFilter === c ? 'all' : c)}
+                >
+                  {CATEGORY_META[c].label} {count}
+                </button>
+              )
+            })}
+          </div>
+        )}
+
         <div className="itinerary-toolbar">
-          <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
-            {activeDay === 'all'
-              ? `共 ${trip.days} 天行程 · 拖拽卡片可调整当天顺序`
-              : `Day ${activeDay + 1} · ${addDays(trip.startDate, activeDay)} (${getWeekdayLabel(addDays(trip.startDate, activeDay))})`}
+          <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+            拖拽地点卡片到上方任意日期（或待排期）即可归类
           </div>
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => onAddStop(currentDayForAdd)}
             id="btn-add-stop"
           >
-            <Plus size={14} /> 添加地点
+            <Plus size={14} /> {t.addPlace}
           </button>
         </div>
 
@@ -132,7 +237,7 @@ export function ItineraryView({
               这份行程还是空白的
             </h3>
             <p style={{ color: 'var(--ink-muted)', maxWidth: 320, fontSize: 13 }}>
-              粘贴你的 Google Maps 地点链接或加载模板，立即自动生成路线与日程安排。
+              在右侧地图直接搜索地点回车跳转，右键点击即可快速添加，稍后再慢慢安排顺序与时间。
             </p>
             <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
               <button className="btn btn-primary btn-sm" onClick={onOpenImport}>
@@ -145,15 +250,17 @@ export function ItineraryView({
           </div>
         ) : (
           displayedDays.map((d) => {
+            const isDraft = d < 0
             const dayStops = trip.stops
-              .filter((s) => s.dayIndex === d)
+              .filter((s) => (isDraft ? s.dayIndex < 0 : s.dayIndex === d))
+              .filter((s) => (catFilter === 'all' ? true : s.category === catFilter))
               .sort((a, b) => a.order - b.order)
-            const color = getDayColor(d)
-            const dateStr = addDays(trip.startDate, d)
+            const color = isDraft ? '#9C422C' : getDayColor(d)
+            const dateStr = isDraft ? '' : addDays(trip.startDate, d)
 
             return (
               <section key={d} style={{ marginBottom: 14 }}>
-                {activeDay === 'all' && (
+                {(activeDay === 'all' || isDraft) && (
                   <div
                     style={{
                       display: 'flex',
@@ -164,8 +271,10 @@ export function ItineraryView({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span className="day-color-dot" style={{ background: color, width: 9, height: 9 }} />
-                      <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: 16.5 }}>
-                        Day {d + 1} · {formatShortDate(dateStr)} {getWeekdayLabel(dateStr)}
+                      <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: 16 }}>
+                        {isDraft
+                          ? `待排期 · Draft 备选清单`
+                          : `Day ${d + 1} · ${formatShortDate(dateStr)} ${getWeekdayLabel(dateStr)}`}
                       </h3>
                     </div>
                     <button
@@ -180,7 +289,7 @@ export function ItineraryView({
                 {dayStops.length === 0 ? (
                   <div
                     style={{
-                      padding: '18px 16px',
+                      padding: '16px',
                       borderRadius: 'var(--radius-md)',
                       border: '1px dashed var(--border-default)',
                       color: 'var(--ink-muted)',
@@ -188,25 +297,44 @@ export function ItineraryView({
                       textAlign: 'center',
                     }}
                   >
-                    这一天暂无安排，自由留白或点击「添加地点」。
+                    {isDraft
+                      ? '暂无待排期地点。右键地图添加的地点可先放这里，再拖入具体日期。'
+                      : '这一天暂无安排，可将下方卡片直接拖至上方日期标签。'}
                   </div>
                 ) : (
                   <div className="stop-list">
                     {dayStops.map((stop, idx) => {
                       const prev = idx > 0 ? dayStops[idx - 1] : null
-                      const distKm = prev
-                        ? Math.round(haversineKm(prev.lat, prev.lng, stop.lat, stop.lng) * 10) / 10
+                      const distKm =
+                        prev && !isDraft
+                          ? Math.round(haversineKm(prev.lat, prev.lng, stop.lat, stop.lng) * 100) / 100
+                          : 0
+                      const estMin = prev
+                        ? Math.max(4, Math.round((distKm * 1.25 / modeMeta.avgSpeedKmh) * 60) + (travelMode === 'transit' ? 5 : 0))
                         : 0
                       const cat = CATEGORY_META[stop.category]
                       const st = STATUS_META[stop.status]
+                      const isCrossDay =
+                        stop.endDayIndex !== undefined && stop.endDayIndex !== stop.dayIndex
 
                       return (
                         <div key={stop.id}>
-                          {prev && (
-                            <div className="transit-connector">
+                          {prev && !isDraft && (
+                            <div className="transit-connector" style={{ gap: 7 }}>
                               <span className="transit-line" />
-                              <span className="tabular-nums">
-                                直线约 {distKm} km
+                              <span
+                                className="badge status-planned tabular-nums"
+                                style={{
+                                  fontSize: 11,
+                                  padding: '2px 8px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  color: modeMeta.color,
+                                }}
+                              >
+                                <ModeIcon size={11.5} />
+                                {modeMeta.label}约 {estMin} 分钟 · {distKm.toFixed(1)} km
                               </span>
                             </div>
                           )}
@@ -227,7 +355,12 @@ export function ItineraryView({
                             onDrop={(e) => {
                               e.preventDefault()
                               if (draggingId && draggingId !== stop.id) {
-                                onReorderStops(d, draggingId, stop.id)
+                                const dragged = trip.stops.find((s) => s.id === draggingId)
+                                if (dragged && dragged.dayIndex === stop.dayIndex) {
+                                  onReorderStops(d, draggingId, stop.id)
+                                } else if (dragged) {
+                                  onMoveStopToDay(draggingId, stop.dayIndex)
+                                }
                               }
                               setDraggingId(null)
                               setDragOverId(null)
@@ -235,15 +368,13 @@ export function ItineraryView({
                             onDragEnd={() => {
                               setDraggingId(null)
                               setDragOverId(null)
+                              setDragOverDay(null)
                             }}
                             onClick={() => onSelectStop(stop.id)}
                           >
                             <div className="stop-index-col">
-                              <div
-                                className="stop-marker-badge"
-                                style={{ background: color }}
-                              >
-                                {idx + 1}
+                              <div className="stop-marker-badge" style={{ background: color }}>
+                                {isDraft ? '·' : idx + 1}
                               </div>
                               <GripVertical size={14} className="stop-drag-handle" />
                             </div>
@@ -264,9 +395,25 @@ export function ItineraryView({
                               <div className="stop-time-row">
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} className="tabular-nums">
                                   <Clock size={12.5} style={{ opacity: 0.7 }} />
-                                  {stop.startTime} · {formatDuration(stop.durationMinutes)}
+                                  {isDraft
+                                    ? '未安排时间'
+                                    : isCrossDay
+                                      ? `Day ${stop.dayIndex + 1} ${stop.startTime} → Day ${(stop.endDayIndex ?? stop.dayIndex) + 1} ${stop.endTime || stop.startTime}`
+                                      : stop.endTime
+                                        ? `${stop.startTime}–${stop.endTime}`
+                                        : `${stop.startTime} · ${formatDuration(stop.durationMinutes)}`}
                                 </span>
                                 <span className={`badge ${st.badgeClass}`}>{st.label}</span>
+                                {isCrossDay && (
+                                  <span className="badge cat-transit" style={{ fontSize: 10.5 }}>
+                                    跨天交通
+                                  </span>
+                                )}
+                                {stop.assignees && stop.assignees.length > 0 && (
+                                  <span className="badge status-planned" style={{ fontSize: 10.5 }}>
+                                    {stop.assignees.join(' · ')}
+                                  </span>
+                                )}
                                 {stop.cost ? (
                                   <span className="tabular-nums" style={{ color: 'var(--ink-muted)' }}>
                                     {formatCurrency(stop.cost, stop.currency || trip.currency)}
@@ -276,10 +423,7 @@ export function ItineraryView({
 
                               {stop.notes && <p className="stop-notes">{stop.notes}</p>}
 
-                              <div
-                                className="stop-actions"
-                                onClick={(e) => e.stopPropagation()}
-                              >
+                              <div className="stop-actions" onClick={(e) => e.stopPropagation()}>
                                 <div className="stop-actions-left">
                                   <button
                                     className="btn btn-ghost btn-sm"
@@ -315,7 +459,7 @@ export function ItineraryView({
                                     className="icon-btn"
                                     style={{ width: 28, height: 28 }}
                                     onClick={() => onEditStop(stop)}
-                                    title="编辑地点"
+                                    title="编辑时间 / 分类 / 负责人"
                                   >
                                     <Pencil size={13.5} />
                                   </button>
@@ -334,17 +478,17 @@ export function ItineraryView({
         )}
       </div>
 
-      {/* Right: Sticky interactive dual-engine map with real road routing */}
-      <div className="map-sticky-card">
+      {/* Right: Dual-engine map with search-jump, maximize fullscreen, and instant right-click add */}
+      <div className={`map-sticky-card ${mapMaximized ? 'maximized' : ''}`}>
         <div className="map-overlay-bar" style={{ flexWrap: 'wrap' }}>
-          {/* Travel mode switcher */}
+          {/* Travel mode switcher (default transit) */}
           <div className="map-seg-pill" role="group" aria-label="Travel mode">
             {(
               [
+                ['transit', t.modeTransit, TrainFront],
                 ['driving', t.modeDriving, Car],
                 ['walking', t.modeWalking, Footprints],
                 ['cycling', t.modeCycling, Bike],
-                ['transit', t.modeTransit, TrainFront],
               ] as const
             ).map(([mode, label, Icon]) => (
               <button
@@ -360,21 +504,33 @@ export function ItineraryView({
             ))}
           </div>
 
-          {/* Map engine switcher: OpenStreetMap vs Google Maps */}
-          <div className="map-seg-pill" role="group" aria-label="Map engine">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {/* Map engine switcher: Google Maps (default) vs OSM */}
+            <div className="map-seg-pill" role="group" aria-label="Map engine">
+              <button
+                id="btn-engine-google"
+                className={`map-seg-btn ${mapEngine === 'google' ? 'active' : ''}`}
+                onClick={() => onChangeMapEngine('google')}
+              >
+                {t.mapGoogle}
+              </button>
+              <button
+                id="btn-engine-osm"
+                className={`map-seg-btn ${mapEngine === 'osm' ? 'active' : ''}`}
+                onClick={() => onChangeMapEngine('osm')}
+              >
+                {t.mapOsm}
+              </button>
+            </div>
+
             <button
-              id="btn-engine-osm"
-              className={`map-seg-btn ${mapEngine === 'osm' ? 'active' : ''}`}
-              onClick={() => onChangeMapEngine('osm')}
+              id="btn-map-maximize"
+              className="map-pill"
+              style={{ padding: '6px 9px' }}
+              onClick={() => setMapMaximized((v) => !v)}
+              title={mapMaximized ? '还原地图' : '最大化地图浏览'}
             >
-              {t.mapOsm}
-            </button>
-            <button
-              id="btn-engine-google"
-              className={`map-seg-btn ${mapEngine === 'google' ? 'active' : ''}`}
-              onClick={() => onChangeMapEngine('google')}
-            >
-              {t.mapGoogle}
+              {mapMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           </div>
         </div>
@@ -392,20 +548,25 @@ export function ItineraryView({
           }
           placeholder={
             lang === 'en'
-              ? 'Search place on map to inherit info…'
+              ? 'Search place, Enter to jump, right-click to add…'
               : lang === 'ja'
-                ? '地図上でスポット検索して追加…'
-                : '在地图上搜索地点，点击继承信息加入行程…'
+                ? '検索して Enter で移動・右クリックで追加…'
+                : '搜索地点回车跳转，右键点击快速添加（免设时间）…'
           }
-          onPickPlace={(place) => onPickSearchedPlace(place, currentDayForAdd)}
+          onJumpToPlace={(place) =>
+            setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title })
+          }
+          onPickPlace={(place) => onQuickAddPlace(place, currentDayForAdd)}
         />
 
         <MapView
-          stops={trip.stops}
-          activeDay={activeDay}
+          stops={trip.stops.filter((s) => s.dayIndex >= 0)}
+          activeDay={activeDay === 'draft' ? 'all' : activeDay}
           selectedStopId={selectedStopId}
+          focusPoint={focusPoint}
+          isMaximized={mapMaximized}
           onSelectStop={onSelectStop}
-          onPickCoordinate={(place) => onPickSearchedPlace(place, currentDayForAdd)}
+          onPickCoordinate={(place) => onQuickAddPlace(place, currentDayForAdd)}
           mapEngine={mapEngine}
           travelMode={travelMode}
           onRouteLoaded={(res, loading) => {
@@ -425,7 +586,7 @@ export function ItineraryView({
                   : travelMode === 'driving'
                     ? 'solid'
                     : 'dashed'
-              } ${TRAVEL_MODE_META[travelMode].color}`,
+              } ${modeMeta.color}`,
               display: 'inline-block',
             }}
           />
@@ -433,15 +594,15 @@ export function ItineraryView({
             {routeLoading
               ? t.routingLoading
               : routeInfo
-                ? `${TRAVEL_MODE_META[travelMode].label} · ${routeInfo.distanceKm} km · ${formatRouteDuration(routeInfo.durationMin)}${
+                ? `${modeMeta.label} · ${routeInfo.distanceKm} km · ${formatRouteDuration(routeInfo.durationMin)}${
                     routeInfo.isFallback ? ' (~)' : ''
                   }`
-                : `${TRAVEL_MODE_META[travelMode].label}`}
+                : modeMeta.label}
           </span>
-          {trip.stops.length >= 2 && (
+          {trip.stops.filter((s) => s.dayIndex >= 0).length >= 2 && (
             <a
               href={buildGoogleMapsDirectionsUrl(
-                activeDay === 'all'
+                activeDay === 'all' || activeDay === 'draft'
                   ? trip.stops.filter((s) => s.dayIndex === 0).sort((a, b) => a.order - b.order)
                   : trip.stops.filter((s) => s.dayIndex === activeDay).sort((a, b) => a.order - b.order),
                 travelMode,

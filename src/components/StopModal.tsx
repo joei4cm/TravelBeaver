@@ -25,10 +25,13 @@ export function StopModal({
   const [title, setTitle] = useState('')
   const [subtitle, setSubtitle] = useState('')
   const [dayIndex, setDayIndex] = useState(defaultDayIndex)
+  const [endDayIndex, setEndDayIndex] = useState<string>('')
   const [category, setCategory] = useState<PlaceCategory>('sight')
   const [status, setStatus] = useState<StopStatus>('planned')
   const [startTime, setStartTime] = useState('10:00')
+  const [endTime, setEndTime] = useState('')
   const [durationMinutes, setDurationMinutes] = useState(90)
+  const [assigneesInput, setAssigneesInput] = useState('')
   const [cost, setCost] = useState(0)
   const [lat, setLat] = useState(35.0037)
   const [lng, setLng] = useState(135.7756)
@@ -42,10 +45,15 @@ export function StopModal({
       setTitle(editingStop.title)
       setSubtitle(editingStop.subtitle || '')
       setDayIndex(editingStop.dayIndex)
+      setEndDayIndex(
+        editingStop.endDayIndex !== undefined ? String(editingStop.endDayIndex) : '',
+      )
       setCategory(editingStop.category)
       setStatus(editingStop.status)
       setStartTime(editingStop.startTime)
+      setEndTime(editingStop.endTime || '')
       setDurationMinutes(editingStop.durationMinutes)
+      setAssigneesInput((editingStop.assignees || []).join(', '))
       setCost(editingStop.cost || 0)
       setLat(editingStop.lat)
       setLng(editingStop.lng)
@@ -57,10 +65,13 @@ export function StopModal({
       setTitle('')
       setSubtitle('')
       setDayIndex(defaultDayIndex)
+      setEndDayIndex('')
       setCategory('sight')
-      setStatus('planned')
+      setStatus(defaultDayIndex < 0 ? 'draft' : 'planned')
       setStartTime('10:00')
+      setEndTime('')
       setDurationMinutes(90)
+      setAssigneesInput('')
       setCost(0)
       setLat(refStop ? refStop.lat + 0.004 : 35.0037)
       setLng(refStop ? refStop.lng + 0.004 : 135.7756)
@@ -78,16 +89,27 @@ export function StopModal({
     const nextOrder = editingStop
       ? editingStop.order
       : trip.stops.filter((s) => s.dayIndex === dayIndex).length
+    const parsedAssignees = assigneesInput
+      .split(/[,，、\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+
     onSave({
       id: editingStop?.id || `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       dayIndex,
+      endDayIndex:
+        endDayIndex !== '' && Number(endDayIndex) >= dayIndex && dayIndex >= 0
+          ? Number(endDayIndex)
+          : undefined,
       order: nextOrder,
       title: title.trim(),
       subtitle: subtitle.trim() || undefined,
       category,
-      status,
+      status: dayIndex < 0 ? 'draft' : status,
       startTime,
+      endTime: endTime.trim() || undefined,
       durationMinutes: Math.max(15, Number(durationMinutes) || 60),
+      assignees: parsedAssignees.length ? parsedAssignees : undefined,
       cost: Math.max(0, Number(cost) || 0),
       currency: trip.currency,
       lat: Number(lat) || 35.0,
@@ -114,7 +136,7 @@ export function StopModal({
         <div className="modal-header">
           <div>
             <h2 className="modal-title">{editingStop ? '编辑行程地点' : '新增行程地点'}</h2>
-            <p className="modal-sub">修改时间、分类、状态与旅行笔记，所有视图实时同步</p>
+            <p className="modal-sub">支持归类为待排期 / 跨天交通（如航班），以及指派同行负责人</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
             <X size={18} />
@@ -123,38 +145,48 @@ export function StopModal({
 
         <div className="modal-body">
           <div className="field">
-            <label className="field-label">地点名称 *</label>
+            <label className="field-label">地点 / 航班名称 *</label>
             <input
               className="input"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：南禅寺水路阁"
+              placeholder="例如：南禅寺水路阁 或 航班 NH968"
             />
           </div>
 
           <div className="form-grid-2">
             <div className="field">
-              <label className="field-label">简短副标题</label>
-              <input
-                className="input"
-                value={subtitle}
-                onChange={(e) => setSubtitle(e.target.value)}
-                placeholder="例如：红砖拱桥与禅意古松"
-              />
-            </div>
-            <div className="field">
-              <label className="field-label">所属日程</label>
+              <label className="field-label">出发 / 所在日程</label>
               <select
                 className="select"
                 value={dayIndex}
                 onChange={(e) => setDayIndex(Number(e.target.value))}
               >
+                <option value={-1}>待排期 (Draft 备选)</option>
                 {Array.from({ length: trip.days }).map((_, d) => (
                   <option key={d} value={d}>
                     Day {d + 1} · {addDays(trip.startDate, d)}
                   </option>
                 ))}
+              </select>
+            </div>
+            <div className="field">
+              <label className="field-label">抵达日程（跨天交通可选）</label>
+              <select
+                className="select"
+                value={endDayIndex}
+                onChange={(e) => setEndDayIndex(e.target.value)}
+                disabled={dayIndex < 0}
+              >
+                <option value="">同一天</option>
+                {Array.from({ length: trip.days }).map((_, d) =>
+                  d >= dayIndex ? (
+                    <option key={d} value={String(d)}>
+                      Day {d + 1} · {addDays(trip.startDate, d)}
+                    </option>
+                  ) : null,
+                )}
               </select>
             </div>
           </div>
@@ -200,14 +232,23 @@ export function StopModal({
             </div>
           </div>
 
-          <div className="form-grid-2">
+          <div className="form-grid-3">
             <div className="field">
-              <label className="field-label">开始时间</label>
+              <label className="field-label">出发 / 开始时间</label>
               <input
                 className="input"
                 type="time"
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label className="field-label">抵达 / 结束时间</label>
+              <input
+                className="input"
+                type="time"
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
               />
             </div>
             <div className="field">
@@ -221,6 +262,16 @@ export function StopModal({
                 onChange={(e) => setDurationMinutes(Number(e.target.value))}
               />
             </div>
+          </div>
+
+          <div className="field">
+            <label className="field-label">协作负责人（多人用逗号分隔，可选）</label>
+            <input
+              className="input"
+              value={assigneesInput}
+              onChange={(e) => setAssigneesInput(e.target.value)}
+              placeholder="例如：林屿, 小明"
+            />
           </div>
 
           <div className="form-grid-2">
@@ -262,7 +313,7 @@ export function StopModal({
               className="textarea"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="记录预约信息、最佳光线时间或必点菜品…"
+              placeholder="记录预约信息、航站楼、最佳光线时间…"
             />
           </div>
 

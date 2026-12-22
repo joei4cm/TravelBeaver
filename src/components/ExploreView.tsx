@@ -15,7 +15,6 @@ import {
   Utensils,
 } from 'lucide-react'
 import type {
-  AudienceTag,
   ExplorePlace,
   MapEngine,
   PlaceCategory,
@@ -26,8 +25,6 @@ import type {
 } from '../types/travel'
 import { addDays, CATEGORY_META, haversineKm } from '../utils/format'
 import {
-  AUDIENCE_META,
-  CURATED_EXPLORE_PLACES,
   searchGeocodeNominatim,
   searchNearbyPlacesOverpass,
 } from '../utils/explore'
@@ -51,10 +48,19 @@ interface ExploreViewProps {
 }
 
 const MODE_OPTIONS: { id: TravelMode; label: string; icon: typeof Car }[] = [
+  { id: 'transit', label: '公交', icon: TrainFront },
   { id: 'driving', label: '自驾', icon: Car },
   { id: 'walking', label: '步行', icon: Footprints },
   { id: 'cycling', label: '骑行', icon: Bike },
-  { id: 'transit', label: '公交', icon: TrainFront },
+]
+
+const QUICK_SEARCH_CHIPS: { label: string; query: string; cat: PlaceCategory | 'all' }[] = [
+  { label: '人气餐馆', query: '人气餐馆 美食', cat: 'food' },
+  { label: '咖啡茶室', query: '精品咖啡 茶室', cat: 'cafe' },
+  { label: '必去景点', query: '热门景点 地标', cat: 'sight' },
+  { label: '博物馆', query: '博物馆 美术馆', cat: 'museum' },
+  { label: '自然公园', query: '公园 自然风光', cat: 'nature' },
+  { label: '商场购物', query: '购物中心 特色书店', cat: 'shop' },
 ]
 
 export function ExploreView({
@@ -67,46 +73,31 @@ export function ExploreView({
   onNotify,
 }: ExploreViewProps) {
   const [subTab, setSubTab] = useState<'discover' | 'route'>('discover')
-  const [catFilter, setCatFilter] = useState<PlaceCategory | 'all'>('all')
-  const [audience, setAudience] = useState<AudienceTag>('all')
-  const [targetDay, setTargetDay] = useState(0)
-  const [livePlaces, setLivePlaces] = useState<ExplorePlace[]>([])
-  const [loadingLive, setLoadingLive] = useState(false)
+  const [targetDay, setTargetDay] = useState(-1) // default Draft / 待排期
+  const [places, setPlaces] = useState<ExplorePlace[]>([])
+  const [loading, setLoading] = useState(false)
   const [keyword, setKeyword] = useState('')
-  const [geocodeHits, setGeocodeHits] = useState<
-    { title: string; subtitle: string; lat: number; lng: number }[]
-  >([])
-  const [searchingGeo, setSearchingGeo] = useState(false)
+  const [dataSourceLabel, setDataSourceLabel] = useState('')
+  const [focusPoint, setFocusPoint] = useState<{ lat: number; lng: number; label?: string } | null>(null)
 
   // Route Finder state
-  const [originId, setOriginId] = useState<string>(trip.stops[0]?.id || '')
-  const [destStop, setDestStop] = useState<TravelStop | null>(trip.stops[1] || null)
+  const scheduledStops = useMemo(() => trip.stops.filter((s) => s.dayIndex >= 0), [trip.stops])
+  const [originId, setOriginId] = useState<string>(scheduledStops[0]?.id || '')
+  const [destStop, setDestStop] = useState<TravelStop | null>(scheduledStops[1] || null)
   const [routeCompare, setRouteCompare] = useState<Partial<Record<TravelMode, RouteResult>>>({})
   const [activeRouteInfo, setActiveRouteInfo] = useState<RouteResult | null>(null)
   const [routeLoading, setRouteLoading] = useState(false)
 
+  const hasGoogleKey = Boolean(loadGoogleMapsApiKey())
+
   const center = useMemo(() => {
-    if (!trip.stops.length) return { lat: 35.004, lng: 135.768 }
-    const avgLat = trip.stops.reduce((s, x) => s + x.lat, 0) / trip.stops.length
-    const avgLng = trip.stops.reduce((s, x) => s + x.lng, 0) / trip.stops.length
+    if (!scheduledStops.length) return { lat: 35.004, lng: 135.768 }
+    const avgLat = scheduledStops.reduce((s, x) => s + x.lat, 0) / scheduledStops.length
+    const avgLng = scheduledStops.reduce((s, x) => s + x.lng, 0) / scheduledStops.length
     return { lat: avgLat, lng: avgLng }
-  }, [trip.stops])
+  }, [scheduledStops])
 
-  const allPlaces = useMemo(() => {
-    const merged = [...livePlaces, ...CURATED_EXPLORE_PLACES]
-    // Attach distance from current trip center & show nearby curated first
-    return merged
-      .map((p) => ({
-        ...p,
-        distanceKm:
-          p.distanceKm ?? Math.round(haversineKm(center.lat, center.lng, p.lat, p.lng) * 10) / 10,
-      }))
-      .filter((p) => (catFilter === 'all' ? true : p.category === catFilter))
-      .filter((p) => (audience === 'all' ? true : p.audiences.includes(audience)))
-      .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999))
-  }, [livePlaces, catFilter, audience, center])
-
-  const originStop = trip.stops.find((s) => s.id === originId) || trip.stops[0] || null
+  const originStop = scheduledStops.find((s) => s.id === originId) || scheduledStops[0] || null
   const previewStops = useMemo(() => {
     if (!originStop || !destStop) return []
     return [
@@ -115,75 +106,83 @@ export function ExploreView({
     ]
   }, [originStop, destStop])
 
-  // Compare all 4 travel modes live whenever origin/destination change in route finder
   useEffect(() => {
     if (subTab !== 'route' || previewStops.length < 2) return
     let cancelled = false
     setRouteCompare({})
-    const modes: TravelMode[] = ['driving', 'walking', 'cycling', 'transit']
+    const modes: TravelMode[] = ['transit', 'driving', 'walking', 'cycling']
     modes.forEach(async (m) => {
       const res = await fetchRoadRoute(previewStops, m)
-      if (!cancelled) {
-        setRouteCompare((prev) => ({ ...prev, [m]: res }))
-      }
+      if (!cancelled) setRouteCompare((prev) => ({ ...prev, [m]: res }))
     })
     return () => {
       cancelled = true
     }
   }, [subTab, previewStops])
 
-  async function handleQueryNearby() {
-    setLoadingLive(true)
-    const gKey = loadGoogleMapsApiKey()
-    if (gKey) {
-      const qLabel =
-        catFilter === 'food'
-          ? '人气美食 咖啡厅 餐厅'
-          : catFilter === 'nature'
-            ? '自然公园 观景台 庭园'
-            : catFilter === 'shop'
-              ? '特色书店 市集 购物'
-              : '热门好玩景点 推荐打卡'
-      const gPlaces = await searchGooglePlacesLive(qLabel, center.lat, center.lng, gKey)
-      if (gPlaces.length) {
-        setLivePlaces(gPlaces)
-        setLoadingLive(false)
-        onNotify(`已通过 Google Maps API 实时检索到 ${gPlaces.length} 处推荐`, 'success')
-        return
-      }
-    }
-    const found = await searchNearbyPlacesOverpass(center.lat, center.lng, catFilter, 4500)
-    setLoadingLive(false)
-    if (found.length) {
-      setLivePlaces(found)
-      onNotify(`已从 OpenStreetMap 实时检索到 ${found.length} 处周边地点`, 'success')
-    } else {
-      onNotify('周边实时检索暂不可用，已为你展示精选推荐地点', 'warning')
-    }
-  }
+  async function runLiveSearch(queryText: string, catHint: PlaceCategory | 'all' = 'all') {
+    const q = queryText.trim()
+    if (!q) return
+    setLoading(true)
+    setKeyword(q)
 
-  async function handleGeocodeSearch(e: React.FormEvent) {
-    e.preventDefault()
-    if (!keyword.trim()) return
-    setSearchingGeo(true)
     const gKey = loadGoogleMapsApiKey()
     if (gKey) {
-      const gPlaces = await searchGooglePlacesLive(keyword, center.lat, center.lng, gKey)
-      if (gPlaces.length) {
-        setLivePlaces(gPlaces)
-        setSearchingGeo(false)
-        onNotify(`Google Maps API 找到 ${gPlaces.length} 处结果，已展示在下方列表`, 'success')
+      const gPlaces = await searchGooglePlacesLive(
+        `${trip.region} ${q}`.trim(),
+        center.lat,
+        center.lng,
+        gKey,
+      )
+      if (gPlaces.length > 0) {
+        setPlaces(gPlaces)
+        setDataSourceLabel(`Google Places API 实时结果 (${gPlaces.length})`)
+        setFocusPoint({ lat: gPlaces[0].lat, lng: gPlaces[0].lng, label: gPlaces[0].title })
+        setLoading(false)
         return
       }
     }
-    const hits = await searchGeocodeNominatim(keyword)
-    setSearchingGeo(false)
-    setGeocodeHits(hits)
-    if (!hits.length) onNotify('未找到匹配地点，请换个关键词试试', 'info')
+
+    // Fallback: live OpenStreetMap Overpass for categories or Nominatim for keyword
+    if (catHint !== 'all') {
+      const found = await searchNearbyPlacesOverpass(center.lat, center.lng, catHint, 5500)
+      if (found.length > 0) {
+        setPlaces(found)
+        setDataSourceLabel(`OpenStreetMap 实时检索 (${found.length})`)
+        setFocusPoint({ lat: found[0].lat, lng: found[0].lng, label: found[0].title })
+        setLoading(false)
+        return
+      }
+    }
+
+    const hits = await searchGeocodeNominatim(`${trip.region} ${q}`.trim())
+    setLoading(false)
+    if (hits.length > 0) {
+      const mapped: ExplorePlace[] = hits.map((h, i) => ({
+        id: `geo-${Date.now()}-${i}`,
+        title: h.title,
+        subtitle: h.subtitle,
+        category: catHint === 'all' ? 'sight' : catHint,
+        lat: h.lat,
+        lng: h.lng,
+        address: h.subtitle,
+        distanceKm: Math.round(haversineKm(center.lat, center.lng, h.lat, h.lng) * 10) / 10,
+        audiences: ['solo', 'couple'],
+        notes: h.subtitle || '来自实时地图检索',
+        source: 'osm_live',
+      }))
+      setPlaces(mapped)
+      setDataSourceLabel(`OpenStreetMap 实时检索 (${mapped.length})`)
+      setFocusPoint({ lat: mapped[0].lat, lng: mapped[0].lng, label: mapped[0].title })
+    } else {
+      setPlaces([])
+      setDataSourceLabel('')
+      onNotify('未检索到匹配地点，请换个关键词试试', 'info')
+    }
   }
 
   function handleFindRouteToPlace(place: ExplorePlace) {
-    const newDest: TravelStop = {
+    setDestStop({
       id: `dest-${place.id}`,
       dayIndex: 0,
       order: 1,
@@ -195,16 +194,15 @@ export function ExploreView({
       startTime: '12:00',
       durationMinutes: 60,
       notes: place.notes,
-    }
-    setDestStop(newDest)
-    if (!originId && trip.stops[0]) setOriginId(trip.stops[0].id)
+    })
+    if (!originId && scheduledStops[0]) setOriginId(scheduledStops[0].id)
     setSubTab('route')
     onNotify(`已生成前往「${place.title}」的实时多交通路线`, 'success')
   }
 
   return (
     <div className="itinerary-layout view-enter">
-      {/* Left panel: Explore or Route Finder */}
+      {/* Left panel: 100% Real-time search & recommendations (zero fake data) */}
       <div className="itinerary-panel">
         <div className="import-tabs" style={{ marginBottom: 4 }}>
           <button
@@ -212,22 +210,24 @@ export function ExploreView({
             onClick={() => setSubTab('discover')}
           >
             <Utensils size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-            找美食 & 全人群景点
+            实时推荐检索
           </button>
           <button
             className={`import-tab ${subTab === 'route' ? 'active' : ''}`}
             onClick={() => setSubTab('route')}
           >
             <Navigation size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-            实时找路线 & 对比
+            路线对比查询
           </button>
         </div>
 
         {subTab === 'discover' ? (
           <>
-            {/* Search bar + live Overpass */}
             <form
-              onSubmit={handleGeocodeSearch}
+              onSubmit={(e) => {
+                e.preventDefault()
+                runLiveSearch(keyword, 'all')
+              }}
               style={{ display: 'flex', gap: 8, marginTop: 4 }}
             >
               <div style={{ position: 'relative', flex: 1 }}>
@@ -246,136 +246,44 @@ export function ExploreView({
                   style={{ paddingLeft: 34 }}
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="搜索城市、餐厅或景点（实时 Nominatim）"
+                  placeholder={`在「${trip.region}」附近实时搜索美食、博物馆、景点…`}
                 />
               </div>
-              <button className="btn btn-ink btn-sm" type="submit" disabled={searchingGeo} style={{ height: 38 }}>
-                {searchingGeo ? '搜索中…' : '搜索'}
+              <button className="btn btn-primary btn-sm" type="submit" disabled={loading} style={{ height: 38 }}>
+                {loading ? '检索中…' : '搜索'}
               </button>
             </form>
 
-            {geocodeHits.length > 0 && (
-              <div
-                style={{
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border-default)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: 8,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 4px', fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                  <span>搜索结果 ({geocodeHits.length})</span>
-                  <button onClick={() => setGeocodeHits([])} style={{ textDecoration: 'underline' }}>
-                    收起
-                  </button>
-                </div>
-                {geocodeHits.map((hit, idx) => (
-                  <div className="preview-place-row" key={idx}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{hit.title}</div>
-                      <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>{hit.subtitle}</div>
-                    </div>
-                    <button
-                      className="btn btn-primary btn-sm"
-                      onClick={() =>
-                        onAddPlaceToTrip(
-                          {
-                            id: `geo-${Date.now()}-${idx}`,
-                            title: hit.title,
-                            subtitle: hit.subtitle,
-                            category: 'sight',
-                            lat: hit.lat,
-                            lng: hit.lng,
-                            audiences: ['solo', 'couple'],
-                            source: 'osm_live',
-                          },
-                          targetDay,
-                        )
-                      }
-                    >
-                      <Plus size={13} /> 加入 Day {targetDay + 1}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Category filter chips */}
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-              {(
-                [
-                  ['all', '全部'],
-                  ['food', '美食/咖啡'],
-                  ['sight', '景点'],
-                  ['nature', '自然公园'],
-                  ['shop', '购物选物'],
-                ] as const
-              ).map(([id, label]) => (
+            {/* Quick live category chips */}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {QUICK_SEARCH_CHIPS.map((chip) => (
                 <button
-                  key={id}
-                  className={`btn btn-sm ${catFilter === id ? 'btn-ink' : 'btn-secondary'}`}
-                  onClick={() => setCatFilter(id)}
+                  key={chip.label}
+                  className="btn btn-secondary btn-sm"
+                  disabled={loading}
+                  onClick={() => runLiveSearch(chip.query, chip.cat)}
                 >
-                  {label}
-                </button>
-              ))}
-              <button
-                id="btn-query-nearby"
-                className="btn btn-primary btn-sm"
-                onClick={handleQueryNearby}
-                disabled={loadingLive}
-                style={{ marginLeft: 'auto' }}
-              >
-                <Compass size={13.5} />
-                {loadingLive ? '检索中…' : '实时检索周边'}
-              </button>
-            </div>
-
-            {/* Audience filter chips */}
-            <div
-              style={{
-                display: 'flex',
-                gap: 6,
-                flexWrap: 'wrap',
-                padding: '10px 12px',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <span style={{ fontSize: 11.5, color: 'var(--ink-muted)', alignSelf: 'center', marginRight: 2 }}>
-                适合人群：
-              </span>
-              {(Object.keys(AUDIENCE_META) as AudienceTag[]).map((tag) => (
-                <button
-                  key={tag}
-                  className={`badge ${audience === tag ? 'cat-sight' : 'status-planned'}`}
-                  style={{
-                    cursor: 'pointer',
-                    padding: '4px 10px',
-                    fontSize: 11.5,
-                    border: audience === tag ? '1px solid rgba(194,89,63,0.3)' : '1px solid transparent',
-                  }}
-                  onClick={() => setAudience(tag)}
-                >
-                  {AUDIENCE_META[tag].emoji} {AUDIENCE_META[tag].label}
+                  {chip.label}
                 </button>
               ))}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--ink-muted)' }}>
-              <span>共 {allPlaces.length} 处推荐 · 按距当前行程中心由近到远</span>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span>
+                {dataSourceLabel ||
+                  (hasGoogleKey
+                    ? '已连接 Google Places API (New) · 无假数据，点击上方标签立即实时查询'
+                    : '免 Key OpenStreetMap 实时检索 · 配置 API Key 可切换 Google 推荐')}
+              </span>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 添加到
                 <select
                   className="select"
-                  style={{ width: 156, padding: '4px 8px', fontSize: 12 }}
+                  style={{ width: 152, padding: '4px 8px', fontSize: 12 }}
                   value={targetDay}
                   onChange={(e) => setTargetDay(Number(e.target.value))}
                 >
+                  <option value={-1}>待排期 (Draft)</option>
                   {Array.from({ length: trip.days }).map((_, d) => (
                     <option key={d} value={d}>
                       Day {d + 1} · {addDays(trip.startDate, d)}
@@ -385,77 +293,85 @@ export function ExploreView({
               </label>
             </div>
 
-            {/* Discovered Place Cards */}
-            <div className="stop-list" style={{ maxHeight: 540, overflowY: 'auto', paddingRight: 4 }}>
-              {allPlaces.map((place) => (
-                <article key={place.id} className="stop-card" style={{ cursor: 'default' }}>
-                  <div className="stop-body">
-                    <div className="stop-top">
-                      <div>
-                        <div className="stop-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span>{place.title}</span>
-                          {place.source === 'osm_live' && (
+            {places.length === 0 ? (
+              <div className="empty-state" style={{ marginTop: 8 }}>
+                <Compass size={28} style={{ color: 'var(--accent-terracotta)' }} />
+                <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: 17 }}>
+                  全部数据实时查询，绝无内置假推荐
+                </h3>
+                <p style={{ fontSize: 12.5, color: 'var(--ink-muted)', maxWidth: 360 }}>
+                  输入关键词或点击上方「人气餐馆 / 咖啡茶室 / 博物馆 / 必去景点」，即刻拉取真实地点并同步标在右侧地图上，一键加入待排期或指定日期。
+                </p>
+              </div>
+            ) : (
+              <div className="stop-list" style={{ maxHeight: 540, overflowY: 'auto', paddingRight: 4 }}>
+                {places.map((place) => (
+                  <article
+                    key={place.id}
+                    className="stop-card"
+                    onClick={() => setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title })}
+                  >
+                    <div className="stop-body">
+                      <div className="stop-top">
+                        <div>
+                          <div className="stop-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span>{place.title}</span>
                             <span className="badge status-done" style={{ fontSize: 10 }}>
                               实时
                             </span>
+                          </div>
+                          {place.address && (
+                            <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 2 }}>
+                              {place.address}
+                            </div>
                           )}
                         </div>
-                        {place.subtitle && (
-                          <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 2 }}>
-                            {place.subtitle}
-                          </div>
+                        <span className={`badge ${CATEGORY_META[place.category].bgClass}`}>
+                          {CATEGORY_META[place.category].label}
+                        </span>
+                      </div>
+
+                      <div className="stop-time-row">
+                        {place.rating && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#B87D3B', fontWeight: 600 }}>
+                            <Star size={12} fill="#B87D3B" /> {place.rating}
+                          </span>
+                        )}
+                        {place.distanceKm !== undefined && (
+                          <span className="tabular-nums" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            <MapPin size={12} /> 距行程中心 {place.distanceKm} km
+                          </span>
                         )}
                       </div>
-                      <span className={`badge ${CATEGORY_META[place.category].bgClass}`}>
-                        {CATEGORY_META[place.category].label}
-                      </span>
-                    </div>
 
-                    <div className="stop-time-row">
-                      {place.rating && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#B87D3B', fontWeight: 600 }}>
-                          <Star size={12} fill="#B87D3B" /> {place.rating}
-                        </span>
-                      )}
-                      {place.distanceKm !== undefined && (
-                        <span className="tabular-nums" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                          <MapPin size={12} /> 距中心 {place.distanceKm > 100 ? `${Math.round(place.distanceKm)} km` : `${place.distanceKm} km`}
-                        </span>
-                      )}
-                      {place.audiences.map((a) => (
-                        <span key={a} className="badge status-planned" style={{ fontSize: 10.5 }}>
-                          {AUDIENCE_META[a].label}
-                        </span>
-                      ))}
-                    </div>
+                      {place.notes && <p className="stop-notes">{place.notes}</p>}
 
-                    {place.notes && <p className="stop-notes">{place.notes}</p>}
-
-                    <div className="stop-actions">
-                      <div className="stop-actions-left" style={{ gap: 6 }}>
-                        <button
-                          className="btn btn-primary btn-sm"
-                          style={{ height: 29 }}
-                          onClick={() => onAddPlaceToTrip(place, targetDay)}
-                        >
-                          <Plus size={13} /> 加入 Day {targetDay + 1}
-                        </button>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          style={{ height: 29 }}
-                          onClick={() => handleFindRouteToPlace(place)}
-                        >
-                          <Navigation size={13} /> 找路线
-                        </button>
+                      <div className="stop-actions" onClick={(e) => e.stopPropagation()}>
+                        <div className="stop-actions-left" style={{ gap: 6 }}>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            style={{ height: 29 }}
+                            onClick={() => onAddPlaceToTrip(place, targetDay)}
+                          >
+                            <Plus size={13} />{' '}
+                            {targetDay < 0 ? '加入待排期' : `加入 Day ${targetDay + 1}`}
+                          </button>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            style={{ height: 29 }}
+                            onClick={() => handleFindRouteToPlace(place)}
+                          >
+                            <Navigation size={13} /> 找路线
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </article>
-              ))}
-            </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </>
         ) : (
-          /* Route Finder Panel */
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div
               style={{
@@ -473,7 +389,7 @@ export function ExploreView({
                 实时道路路线对比查询
               </div>
               <div className="field">
-                <label className="field-label">出发地（行程站点）</label>
+                <label className="field-label">出发地</label>
                 <select
                   className="select"
                   value={originStop?.id || ''}
@@ -481,7 +397,7 @@ export function ExploreView({
                 >
                   {trip.stops.map((s) => (
                     <option key={s.id} value={s.id}>
-                      Day {s.dayIndex + 1} · {s.title}
+                      {s.dayIndex < 0 ? '待排期' : `Day ${s.dayIndex + 1}`} · {s.title}
                     </option>
                   ))}
                 </select>
@@ -494,23 +410,6 @@ export function ExploreView({
                   onChange={(e) => {
                     const found = trip.stops.find((s) => s.id === e.target.value)
                     if (found) setDestStop(found)
-                    else {
-                      const curated = CURATED_EXPLORE_PLACES.find((c) => `dest-${c.id}` === e.target.value)
-                      if (curated) {
-                        setDestStop({
-                          id: `dest-${curated.id}`,
-                          dayIndex: 0,
-                          order: 1,
-                          title: curated.title,
-                          category: curated.category,
-                          status: 'planned',
-                          lat: curated.lat,
-                          lng: curated.lng,
-                          startTime: '12:00',
-                          durationMinutes: 60,
-                        })
-                      }
-                    }
                   }}
                 >
                   {destStop && !trip.stops.some((s) => s.id === destStop.id) && (
@@ -518,14 +417,13 @@ export function ExploreView({
                   )}
                   {trip.stops.map((s) => (
                     <option key={s.id} value={s.id}>
-                      Day {s.dayIndex + 1} · {s.title}
+                      {s.dayIndex < 0 ? '待排期' : `Day ${s.dayIndex + 1}`} · {s.title}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
 
-            {/* Mode comparison grid */}
             <div className="form-grid-2">
               {MODE_OPTIONS.map(({ id, label, icon: Icon }) => {
                 const info = routeCompare[id]
@@ -544,7 +442,6 @@ export function ExploreView({
                         ? `2px solid ${meta.color}`
                         : '1px solid var(--border-subtle)',
                       boxShadow: selected ? 'var(--shadow-sm)' : 'var(--shadow-xs)',
-                      transition: 'all 160ms ease',
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -579,17 +476,15 @@ export function ExploreView({
         )}
       </div>
 
-      {/* Right: Interactive Dual-Engine Map */}
+      {/* Right: Same interactive dual-engine map */}
       <div className="map-sticky-card">
         <div className="map-overlay-bar">
-          {/* Travel mode switcher */}
           <div className="map-seg-pill">
             {MODE_OPTIONS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 className={`map-seg-btn ${travelMode === id ? 'active' : ''}`}
                 onClick={() => onChangeTravelMode(id)}
-                title={label}
               >
                 <Icon size={13} />
                 <span>{label}</span>
@@ -597,28 +492,29 @@ export function ExploreView({
             ))}
           </div>
 
-          {/* Map engine switcher: OSM vs Google */}
           <div className="map-seg-pill">
-            <button
-              className={`map-seg-btn ${mapEngine === 'osm' ? 'active' : ''}`}
-              onClick={() => onChangeMapEngine('osm')}
-            >
-              OpenStreetMap
-            </button>
             <button
               className={`map-seg-btn ${mapEngine === 'google' ? 'active' : ''}`}
               onClick={() => onChangeMapEngine('google')}
             >
               Google 地图
             </button>
+            <button
+              className={`map-seg-btn ${mapEngine === 'osm' ? 'active' : ''}`}
+              onClick={() => onChangeMapEngine('osm')}
+            >
+              OpenStreetMap
+            </button>
           </div>
         </div>
 
         <MapView
-          stops={subTab === 'route' && previewStops.length === 2 ? previewStops : trip.stops}
+          stops={subTab === 'route' && previewStops.length === 2 ? previewStops : scheduledStops}
           activeDay={subTab === 'route' ? 0 : 'all'}
           selectedStopId={null}
+          focusPoint={focusPoint}
           onSelectStop={() => {}}
+          onPickCoordinate={(p) => onAddPlaceToTrip(p, targetDay)}
           mapEngine={mapEngine}
           travelMode={travelMode}
           onRouteLoaded={(res, loading) => {

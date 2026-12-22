@@ -6,13 +6,12 @@ import { Header } from './components/Header'
 import { HighlightReelView } from './components/HighlightReelView'
 import { ItineraryView } from './components/ItineraryView'
 import { MapsImportModal } from './components/MapsImportModal'
-import { MonthCalendarView } from './components/MonthCalendarView'
 import { NewTripModal } from './components/NewTripModal'
 import { PhotosView } from './components/PhotosView'
+import { ScheduleView } from './components/ScheduleView'
 import { SettingsModal } from './components/SettingsModal'
 import { ShareModal } from './components/ShareModal'
 import { StopModal } from './components/StopModal'
-import { WeekCalendarView } from './components/WeekCalendarView'
 import { SEED_PHOTOS, SEED_TRIPS } from './data/seedTrips'
 import type {
   ActiveView,
@@ -61,11 +60,11 @@ export default function App() {
   const [trips, setTrips] = useState<Trip[]>(() => loadUserTrips(activeUserId))
   const [activeTripId, setActiveTripId] = useState<string>(() => trips[0]?.id || SEED_TRIPS[0].id)
   const [activeView, setActiveView] = useState<ActiveView>('itinerary')
-  const [activeDay, setActiveDay] = useState<number | 'all'>('all')
+  const [activeDay, setActiveDay] = useState<number | 'all' | 'draft'>('all')
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null)
   const [lang, setLang] = useState<AppLang>(() => loadLanguage())
   const [mapEngine, setMapEngine] = useState<MapEngine>('google')
-  const [travelMode, setTravelMode] = useState<TravelMode>('driving')
+  const [travelMode, setTravelMode] = useState<TravelMode>('transit')
   const [photos, setPhotos] = useState<TravelPhoto[]>(SEED_PHOTOS)
   const t = MESSAGES[lang]
 
@@ -493,30 +492,56 @@ export default function App() {
               setDefaultStopDay(dayIdx)
               setStopModalOpen(true)
             }}
-            onPickSearchedPlace={(place, dayIdx) => {
-              const nextOrder = activeTrip.stops.filter((s) => s.dayIndex === dayIdx).length
-              setEditingStop({
+            onQuickAddPlace={(place, dayIdx) => {
+              const targetDay = dayIdx
+              const nextOrder = activeTrip.stops.filter((s) =>
+                targetDay < 0 ? s.dayIndex < 0 : s.dayIndex === targetDay,
+              ).length
+              const newStop: TravelStop = {
                 id: `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-                dayIndex: dayIdx,
+                dayIndex: targetDay,
                 order: nextOrder,
                 title: place.title,
                 subtitle: place.subtitle,
                 category: place.category,
-                status: 'planned',
+                status: targetDay < 0 ? 'draft' : 'planned',
                 lat: place.lat,
                 lng: place.lng,
                 address: place.address,
                 startTime: `${String(Math.min(20, 9 + nextOrder * 2)).padStart(2, '0')}:00`,
-                durationMinutes: place.category === 'food' ? 75 : 90,
+                durationMinutes:
+                  place.category === 'food' ? 75 : place.category === 'cafe' ? 60 : 90,
                 cost: 0,
                 currency: activeTrip.currency,
                 notes: place.notes,
                 googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`,
                 source: 'manual',
-              })
-              setDefaultStopDay(dayIdx)
-              setStopModalOpen(true)
-              notify(`已继承「${place.title}」的地点信息，请确认后保存`, 'info')
+              }
+              handleSaveStop(newStop)
+              notify(
+                targetDay < 0
+                  ? `已快速加入待排期「${place.title}」`
+                  : `已快速加入 Day ${targetDay + 1}「${place.title}」`,
+                'success',
+              )
+            }}
+            onMoveStopToDay={(stopId, newDayIdx) => {
+              updateActiveTrip((t) => ({
+                ...t,
+                stops: t.stops.map((s) =>
+                  s.id === stopId
+                    ? {
+                        ...s,
+                        dayIndex: newDayIdx,
+                        status: newDayIdx < 0 ? 'draft' : s.status === 'draft' ? 'planned' : s.status,
+                      }
+                    : s,
+                ),
+              }))
+              notify(
+                newDayIdx < 0 ? '已移至「待排期」' : `已移动至 Day ${newDayIdx + 1}`,
+                'success',
+              )
             }}
             onReorderStops={handleReorderStops}
             onOpenImport={() => setImportOpen(true)}
@@ -531,7 +556,9 @@ export default function App() {
             onChangeMapEngine={setMapEngine}
             onChangeTravelMode={setTravelMode}
             onAddPlaceToTrip={(place: ExplorePlace, dayIdx: number) => {
-              const existingCount = activeTrip.stops.filter((s) => s.dayIndex === dayIdx).length
+              const existingCount = activeTrip.stops.filter((s) =>
+                dayIdx < 0 ? s.dayIndex < 0 : s.dayIndex === dayIdx,
+              ).length
               const newStop: TravelStop = {
                 id: `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
                 dayIndex: dayIdx,
@@ -539,12 +566,13 @@ export default function App() {
                 title: place.title,
                 subtitle: place.subtitle,
                 category: place.category,
-                status: 'planned',
+                status: dayIdx < 0 ? 'draft' : 'planned',
                 lat: place.lat,
                 lng: place.lng,
                 address: place.address,
                 startTime: `${String(Math.min(20, 9 + existingCount * 2)).padStart(2, '0')}:00`,
-                durationMinutes: place.category === 'food' ? 75 : 90,
+                durationMinutes:
+                  place.category === 'food' ? 75 : place.category === 'cafe' ? 60 : 90,
                 cost: 0,
                 currency: activeTrip.currency,
                 notes: place.notes,
@@ -552,14 +580,19 @@ export default function App() {
                 source: 'manual',
               }
               handleSaveStop(newStop)
-              notify(`已将「${place.title}」加入 Day ${dayIdx + 1}`, 'success')
+              notify(
+                dayIdx < 0
+                  ? `已加入待排期「${place.title}」`
+                  : `已将「${place.title}」加入 Day ${dayIdx + 1}`,
+                'success',
+              )
             }}
             onNotify={notify}
           />
         )}
 
-        {activeView === 'week' && (
-          <WeekCalendarView
+        {activeView === 'schedule' && (
+          <ScheduleView
             trip={activeTrip}
             onEditStop={(stop) => {
               setEditingStop(stop)
@@ -572,13 +605,7 @@ export default function App() {
               setStopModalOpen(true)
             }}
             onMoveStop={handleMoveStopCalendar}
-          />
-        )}
-
-        {activeView === 'month' && (
-          <MonthCalendarView
-            trip={activeTrip}
-            onJumpToDay={(dayIdx) => {
+            onJumpToItineraryDay={(dayIdx) => {
               setActiveDay(dayIdx)
               setActiveView('itinerary')
             }}

@@ -27,6 +27,8 @@ interface MapViewProps {
   stops: TravelStop[]
   activeDay: number | 'all'
   selectedStopId: string | null
+  focusPoint?: { lat: number; lng: number; label?: string } | null
+  isMaximized?: boolean
   onSelectStop: (stopId: string) => void
   onPickCoordinate?: (place: ExplorePlace) => void
   onCopyText?: (text: string) => void
@@ -86,11 +88,13 @@ export function MapView({
   stops,
   activeDay,
   selectedStopId,
+  focusPoint = null,
+  isMaximized = false,
   onSelectStop,
   onPickCoordinate,
   onCopyText,
   mapEngine = 'google',
-  travelMode = 'driving',
+  travelMode = 'transit',
   onRouteLoaded,
   compact = false,
 }: MapViewProps) {
@@ -216,6 +220,26 @@ export function MapView({
       map.attributionControl.addAttribution(TILE_CONFIG[mapEngine].attribution)
     }
   }, [mapEngine])
+
+  // Fly smoothly to a searched place and show temporary quick-add pin
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !focusPoint) return
+    map.flyTo([focusPoint.lat, focusPoint.lng], Math.max(map.getZoom(), 15), { duration: 0.6 })
+    setSelectedPoint({
+      lat: focusPoint.lat,
+      lng: focusPoint.lng,
+      label: focusPoint.label || `${focusPoint.lat.toFixed(4)}, ${focusPoint.lng.toFixed(4)}`,
+    })
+  }, [focusPoint])
+
+  // Re-measure Leaflet canvas when entering/exiting maximized fullscreen mode
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const timer = setTimeout(() => map.invalidateSize(), 180)
+    return () => clearTimeout(timer)
+  }, [isMaximized])
 
   // Draw custom selected pin + A/B origin-destination markers + custom A->B route
   useEffect(() => {
