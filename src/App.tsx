@@ -445,6 +445,11 @@ export default function App() {
         currentUser={user}
         onClose={() => setAuthOpen(false)}
         onAuthenticated={handleAuthenticated}
+        onSaveAuthConfig={(cfg) => {
+          setAuthConfig(cfg)
+          saveAuthConfig(cfg)
+          notify('已绑定 Google OAuth Client ID，请点击官方按钮授权登录', 'success')
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 

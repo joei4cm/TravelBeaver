@@ -22,7 +22,7 @@ const TILE_CONFIG: Record<MapEngine, { url: string; attribution: string; maxZoom
     maxZoom: 19,
   },
   google: {
-    url: 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+    url: 'https://mt{s}.google.com/vt/lyrs=m&hl=zh-CN&x={x}&y={y}&z={z}',
     attribution: '&copy; Google Maps',
     maxZoom: 20,
   },
@@ -40,12 +40,13 @@ export function MapView({
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
-  const tileLayerRef = useRef<L.TileLayer | null>(null)
+  const osmLayerRef = useRef<L.TileLayer | null>(null)
+  const googleLayerRef = useRef<L.TileLayer | null>(null)
   const markersLayerRef = useRef<L.LayerGroup | null>(null)
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
   const requestIdRef = useRef(0)
 
-  // Initialize Leaflet map once
+  // Initialize Leaflet map once with TWO persistent panes (OSM & Google)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
 
@@ -59,40 +60,72 @@ export function MapView({
       L.control.zoom({ position: 'bottomright' }).addTo(map)
     }
 
-    const cfg = TILE_CONFIG[mapEngine]
-    tileLayerRef.current = L.tileLayer(cfg.url, {
-      attribution: cfg.attribution,
-      maxZoom: cfg.maxZoom,
+    const osmPane = map.createPane('osmPane')
+    osmPane.style.zIndex = '200'
+    const googlePane = map.createPane('googlePane')
+    googlePane.style.zIndex = '201'
+
+    osmLayerRef.current = L.tileLayer(TILE_CONFIG.osm.url, {
+      pane: 'osmPane',
+      maxZoom: TILE_CONFIG.osm.maxZoom,
+      attribution: TILE_CONFIG.osm.attribution,
+    }).addTo(map)
+
+    googleLayerRef.current = L.tileLayer(TILE_CONFIG.google.url, {
+      pane: 'googlePane',
+      subdomains: ['0', '1', '2', '3'],
+      maxZoom: TILE_CONFIG.google.maxZoom,
+      attribution: TILE_CONFIG.google.attribution,
     }).addTo(map)
 
     routeLayerRef.current = L.layerGroup().addTo(map)
     markersLayerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
 
+    // Ensure Leaflet measures container cleanly after mount animation
+    setTimeout(() => map.invalidateSize(), 120)
+
     return () => {
       map.remove()
       mapRef.current = null
-      tileLayerRef.current = null
+      osmLayerRef.current = null
+      googleLayerRef.current = null
       markersLayerRef.current = null
       routeLayerRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact])
 
-  // Switch tile engine dynamically between OpenStreetMap and Google Maps
+  // Switch visibility instantly between persistent OSM & Google panes (zero blank screens!)
   useEffect(() => {
     const map = mapRef.current
-    const layer = tileLayerRef.current
-    if (!map || !layer) return
-    const cfg = TILE_CONFIG[mapEngine]
-    const prevAttr = mapEngine === 'osm' ? TILE_CONFIG.google.attribution : TILE_CONFIG.osm.attribution
-    if (map.attributionControl) {
-      map.attributionControl.removeAttribution(prevAttr)
-      map.attributionControl.addAttribution(cfg.attribution)
+    if (!map) return
+    const osmPane = map.getPane('osmPane')
+    const googlePane = map.getPane('googlePane')
+
+    if (osmPane && googlePane) {
+      if (mapEngine === 'google') {
+        osmPane.style.opacity = '0'
+        osmPane.style.pointerEvents = 'none'
+        googlePane.style.opacity = '1'
+        googlePane.style.zIndex = '202'
+        osmPane.style.zIndex = '200'
+        googleLayerRef.current?.redraw()
+      } else {
+        googlePane.style.opacity = '0'
+        googlePane.style.pointerEvents = 'none'
+        osmPane.style.opacity = '1'
+        osmPane.style.zIndex = '202'
+        googlePane.style.zIndex = '200'
+        osmLayerRef.current?.redraw()
+      }
     }
-    layer.options.maxZoom = cfg.maxZoom
-    layer.setUrl(cfg.url, false)
-    layer.redraw()
+
+    if (map.attributionControl) {
+      map.attributionControl.removeAttribution(TILE_CONFIG.osm.attribution)
+      map.attributionControl.removeAttribution(TILE_CONFIG.google.attribution)
+      map.attributionControl.addAttribution(TILE_CONFIG[mapEngine].attribution)
+    }
   }, [mapEngine])
 
   // Draw markers + fetch real road-following routes per day
@@ -113,7 +146,6 @@ export function MapView({
       return
     }
 
-    // Group stops by day
     const byDay = new Map<number, TravelStop[]>()
     visibleStops.forEach((s) => {
       const list = byDay.get(s.dayIndex) || []
@@ -168,7 +200,6 @@ export function MapView({
       })
     }
 
-    // Fetch real road-following routes via OSRM
     const reqId = ++requestIdRef.current
     const modeMeta = TRAVEL_MODE_META[travelMode]
     onRouteLoaded?.(null, true)
@@ -200,10 +231,8 @@ export function MapView({
         allLegs.push(...result.legs)
         if (result.isFallback) anyFallback = true
 
-        const lineColor =
-          activeDay === 'all' ? getDayColor(dayIdx) : modeMeta.color
+        const lineColor = activeDay === 'all' ? getDayColor(dayIdx) : modeMeta.color
 
-        // White outer casing so road route pops cleanly on both OSM and Google Maps
         L.polyline(result.coordinates, {
           color: '#FFFDF9',
           weight: modeMeta.weight + 3,
@@ -237,10 +266,5 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stops, activeDay, selectedStopId, travelMode, compact])
 
-  return (
-    <div
-      ref={containerRef}
-      className={`map-container map-engine-${mapEngine}`}
-    />
-  )
+  return <div ref={containerRef} className="map-container" />
 }

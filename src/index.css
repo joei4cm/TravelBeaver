@@ -1026,11 +1026,13 @@ img {
   font-weight: 700;
   font-family: var(--font-sans);
 }
-.leaflet-tile-pane {
+.leaflet-osmPane-pane {
   filter: sepia(0.14) saturate(0.84) brightness(1.02) contrast(0.98);
+  transition: opacity 180ms ease;
 }
-.map-engine-google .leaflet-tile-pane {
+.leaflet-googlePane-pane {
   filter: none;
+  transition: opacity 180ms ease;
 }
 .map-seg-pill {
   display: inline-flex;
