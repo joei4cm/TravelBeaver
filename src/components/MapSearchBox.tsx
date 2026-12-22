@@ -69,16 +69,7 @@ export function MapSearchBox({
   }
 
   return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 58,
-        left: 14,
-        right: 14,
-        maxWidth: 360,
-        zIndex: 510,
-      }}
-    >
+    <div className="map-search-box">
       <form
         onSubmit={handleSearch}
         style={{

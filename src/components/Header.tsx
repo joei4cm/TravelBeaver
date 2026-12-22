@@ -93,7 +93,7 @@ export function Header({
             id="brand-home-btn"
           >
             <BrandMark size={32} />
-            <div>
+            <div className="brand-text">
               <div className="brand-name">{t.brandName}</div>
               <div className="brand-sub">TravelBeaver</div>
             </div>
