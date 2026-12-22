@@ -1,4 +1,4 @@
-export type AuthProvider = 'google' | 'github' | 'guest'
+export type AuthProvider = 'google' | 'github' | 'wechat' | 'guest'
 
 export interface UserProfile {
   id: string

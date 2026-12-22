@@ -122,7 +122,16 @@ export default function App() {
         if (data?.user) {
           saveSession({ ...data.user, signedInAt: new Date().toISOString() })
           setUser({ ...data.user, signedInAt: new Date().toISOString() })
-          notify(`已通过 ${data.user.provider === 'google' ? 'Google' : 'GitHub'} 授权登录`, 'success')
+          notify(
+            `已通过 ${
+              data.user.provider === 'google'
+                ? 'Google'
+                : data.user.provider === 'wechat'
+                  ? '微信'
+                  : 'GitHub'
+            } 授权登录`,
+            'success',
+          )
         }
       })
       .catch(() => {})

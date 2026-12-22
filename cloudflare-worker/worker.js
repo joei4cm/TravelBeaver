@@ -202,6 +202,7 @@ export default {
             d1: Boolean(env.DB),
             r2: Boolean(env.PHOTOS),
             encryption: 'AES-256-GCM',
+            wechat: Boolean(env.WECHAT_APP_ID),
           },
         },
         allowedOrigin,
@@ -301,7 +302,91 @@ export default {
         exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
       }
       const session = await signToken(user, sessionSecret)
-      return Response.redirect(`${frontendUrl}#auth_token=${encodeURIComponent(session)}`, 302)
+      const isApp = url.searchParams.get('state') === 'app'
+      return Response.redirect(
+        isApp
+          ? `travelbeaver://auth?token=${encodeURIComponent(session)}`
+          : `${frontendUrl}#auth_token=${encodeURIComponent(session)}`,
+        302,
+      )
+    }
+
+    // ─── WeChat OAuth 2.0 (PC QRConnect & Mobile OAuth) ────────────
+    if (url.pathname === '/auth/wechat/login') {
+      if (!env.WECHAT_APP_ID) {
+        return new Response(
+          `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>微信登录待配置</title><body style="font-family:system-ui,sans-serif;background:#F6F2EA;color:#1F2421;padding:32px;max-width:520px;margin:0 auto;line-height:1.6"><h2>微信登录尚未配置密钥</h2><p>请在 GitHub Repo Secrets 中添加以下密钥并重新运行 <strong>Deploy Cloudflare Worker API</strong>：</p><ul><li><code>WECHAT_APP_ID</code>（微信开放平台网站应用 AppID）</li><li><code>WECHAT_APP_SECRET</code>（微信开放平台网站应用 AppSecret）</li></ul><p>并在微信开放平台将授权回调域设置为自定义域名（或你的 Worker 域名）。</p><p><a href="${frontendUrl}" style="color:#C2593F;font-weight:600">← 返回海狸旅行</a></p></body></html>`,
+          { status: 501, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+        )
+      }
+      const redirectUri = `${url.origin}/auth/wechat/callback`
+      const ua = request.headers.get('User-Agent') || ''
+      const isWeChatInApp = /MicroMessenger/i.test(ua)
+      const state = url.searchParams.get('redirect') === 'app' ? 'app' : 'web'
+
+      if (isWeChatInApp) {
+        const target = new URL('https://open.weixin.qq.com/connect/oauth2/authorize')
+        target.searchParams.set('appid', env.WECHAT_APP_ID)
+        target.searchParams.set('redirect_uri', redirectUri)
+        target.searchParams.set('response_type', 'code')
+        target.searchParams.set('scope', 'snsapi_userinfo')
+        target.searchParams.set('state', state)
+        return Response.redirect(`${target.toString()}#wechat_redirect`, 302)
+      }
+
+      const target = new URL('https://open.weixin.qq.com/connect/qrconnect')
+      target.searchParams.set('appid', env.WECHAT_APP_ID)
+      target.searchParams.set('redirect_uri', redirectUri)
+      target.searchParams.set('response_type', 'code')
+      target.searchParams.set('scope', 'snsapi_login')
+      target.searchParams.set('state', state)
+      return Response.redirect(`${target.toString()}#wechat_redirect`, 302)
+    }
+
+    if (url.pathname === '/auth/wechat/callback') {
+      const code = url.searchParams.get('code')
+      const state = url.searchParams.get('state') || 'web'
+      if (!code) return new Response('Missing code', { status: 400 })
+      if (!env.WECHAT_APP_ID || !env.WECHAT_APP_SECRET) {
+        return new Response('Missing WECHAT_APP_ID or WECHAT_APP_SECRET', { status: 500 })
+      }
+
+      const tokenUrl = new URL('https://api.weixin.qq.com/sns/oauth2/access_token')
+      tokenUrl.searchParams.set('appid', env.WECHAT_APP_ID)
+      tokenUrl.searchParams.set('secret', env.WECHAT_APP_SECRET)
+      tokenUrl.searchParams.set('code', code)
+      tokenUrl.searchParams.set('grant_type', 'authorization_code')
+      const tokenRes = await fetch(tokenUrl.toString())
+      const tokenData = await tokenRes.json()
+      if (!tokenData.access_token || !tokenData.openid) {
+        return new Response(`WeChat token exchange failed: ${JSON.stringify(tokenData)}`, { status: 400 })
+      }
+
+      const profileUrl = new URL('https://api.weixin.qq.com/sns/userinfo')
+      profileUrl.searchParams.set('access_token', tokenData.access_token)
+      profileUrl.searchParams.set('openid', tokenData.openid)
+      profileUrl.searchParams.set('lang', 'zh_CN')
+      const profileRes = await fetch(profileUrl.toString())
+      const profile = await profileRes.json()
+
+      const uid = profile.unionid || tokenData.openid
+      const user = {
+        id: `wechat:${uid}`,
+        provider: 'wechat',
+        name: profile.nickname || '微信旅人',
+        handle: `wx_${String(uid).slice(-6)}`,
+        email: `${String(uid).slice(-8)}@wechat.local`,
+        avatarUrl: profile.headimgurl || '',
+        mode: 'oauth',
+        exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+      }
+      const session = await signToken(user, sessionSecret)
+      return Response.redirect(
+        state === 'app'
+          ? `travelbeaver://auth?token=${encodeURIComponent(session)}`
+          : `${frontendUrl}#auth_token=${encodeURIComponent(session)}`,
+        302,
+      )
     }
 
     // ─── Public R2 Photo Serving (AES-256-GCM decrypted on read) ────
