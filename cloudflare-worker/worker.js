@@ -89,12 +89,13 @@ export default {
 
     // ─── GitHub OAuth ───────────────────────────────────────────────
     if (url.pathname === '/auth/github/login') {
-      if (!env.GITHUB_CLIENT_ID) {
-        return new Response('Missing GITHUB_CLIENT_ID', { status: 500 })
+      const ghClientId = env.GH_CLIENT_ID || env.GITHUB_CLIENT_ID
+      if (!ghClientId) {
+        return new Response('Missing GH_CLIENT_ID', { status: 500 })
       }
       const redirectUri = `${url.origin}/auth/github/callback`
       const target = new URL('https://github.com/login/oauth/authorize')
-      target.searchParams.set('client_id', env.GITHUB_CLIENT_ID)
+      target.searchParams.set('client_id', ghClientId)
       target.searchParams.set('redirect_uri', redirectUri)
       target.searchParams.set('scope', 'read:user user:email')
       return Response.redirect(target.toString(), 302)
@@ -111,8 +112,8 @@ export default {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          client_id: env.GITHUB_CLIENT_ID,
-          client_secret: env.GITHUB_CLIENT_SECRET,
+          client_id: env.GH_CLIENT_ID || env.GITHUB_CLIENT_ID,
+          client_secret: env.GH_CLIENT_SECRET || env.GITHUB_CLIENT_SECRET,
           code,
         }),
       })
