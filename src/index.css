@@ -1927,7 +1927,12 @@ img {
 
 @media (max-width: 1120px) {
   .itinerary-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .itinerary-panel,
+  .map-sticky-card {
+    min-width: 0;
+    width: 100%;
   }
   .map-sticky-card {
     position: relative;
@@ -1955,6 +1960,9 @@ img {
 }
 
 @media (max-width: 860px) {
+  .app-shell {
+    overflow-x: hidden;
+  }
   .top-header {
     height: 58px;
     padding: 0 12px;
@@ -1963,6 +1971,7 @@ img {
   .header-left {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
     gap: 8px;
   }
   .header-right {
@@ -2009,9 +2018,12 @@ img {
   .trip-switcher {
     min-width: 0;
     flex: 1;
+    overflow: hidden;
   }
   .trip-switcher-btn {
-    max-width: 168px;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
     padding: 4px 8px 4px 4px;
     gap: 6px;
   }
@@ -2021,6 +2033,9 @@ img {
   }
   .trip-switcher-title {
     font-size: 12.5px;
+    min-width: 0;
+    flex: 1;
+    text-align: left;
   }
   .user-name {
     display: none;
