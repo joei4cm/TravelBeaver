@@ -144,13 +144,51 @@ export function parseGoogleMapsText(rawText: string): ImportedPlaceDraft[] {
 }
 
 /**
- * Parses Google Takeout GeoJSON ("Saved Places.json") or simple CSV exports.
+ * Parses Google Takeout GeoJSON ("Saved Places.json"), Google My Maps KML, or simple CSV exports.
  */
 export function parseGeoJsonOrCsv(content: string, filename = ''): ImportedPlaceDraft[] {
   const trimmed = content.trim()
   if (!trimmed) return []
 
-  // Try JSON / GeoJSON first
+  // Try Google My Maps KML first
+  if (
+    filename.toLowerCase().endsWith('.kml') ||
+    trimmed.includes('<kml') ||
+    trimmed.includes('<Placemark')
+  ) {
+    try {
+      const parser = new DOMParser()
+      const doc = parser.parseFromString(trimmed, 'text/xml')
+      const placemarks = Array.from(doc.getElementsByTagName('Placemark'))
+      const drafts: ImportedPlaceDraft[] = []
+      for (const pm of placemarks) {
+        const name = pm.getElementsByTagName('name')[0]?.textContent?.trim()
+        const desc = pm.getElementsByTagName('description')[0]?.textContent?.trim()
+        const coordText = pm.getElementsByTagName('coordinates')[0]?.textContent?.trim()
+        if (!coordText) continue
+        const [lngStr, latStr] = coordText.split(/\s+/)[0].split(',')
+        const lat = parseFloat(latStr)
+        const lng = parseFloat(lngStr)
+        if (isNaN(lat) || isNaN(lng)) continue
+        const title = name || `My Maps 地点 ${drafts.length + 1}`
+        drafts.push({
+          id: uid('kml'),
+          title,
+          lat,
+          lng,
+          category: guessCategory(title),
+          notes: desc ? desc.replace(/<[^>]+>/g, '').slice(0, 180) : undefined,
+          durationMinutes: 90,
+          source: 'google_maps',
+        })
+      }
+      if (drafts.length > 0) return drafts
+    } catch {
+      // Fall through to JSON / CSV
+    }
+  }
+
+  // Try JSON / GeoJSON next
   if (trimmed.startsWith('{') || trimmed.startsWith('[') || filename.endsWith('.json') || filename.endsWith('.geojson')) {
     try {
       const data = JSON.parse(trimmed)

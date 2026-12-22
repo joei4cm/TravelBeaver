@@ -387,22 +387,29 @@ export default function App() {
         {/* Contextual editorial trip header strip (hidden on Highlight magazine view) */}
         {activeView !== 'highlight' && (
           <section className="trip-strip">
-            <div>
-              <div className="trip-strip-eyebrow">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <MapPin size={13} /> {activeTrip.region}
-                </span>
-                <span>·</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} className="tabular-nums">
-                  <Calendar size={13} /> {activeTrip.startDate} —{' '}
-                  {addDays(activeTrip.startDate, activeTrip.days - 1)}（{activeTrip.days} 天）
-                </span>
-                <span>·</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <Users size={13} /> {activeTrip.travelers} 人
-                </span>
+            <div className="trip-strip-lead">
+              <img
+                src={activeTrip.coverImage}
+                alt={activeTrip.title}
+                className="trip-strip-thumb"
+              />
+              <div>
+                <div className="trip-strip-eyebrow">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <MapPin size={13} /> {activeTrip.region}
+                  </span>
+                  <span>·</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} className="tabular-nums">
+                    <Calendar size={13} /> {activeTrip.startDate} —{' '}
+                    {addDays(activeTrip.startDate, activeTrip.days - 1)}（{activeTrip.days} 天）
+                  </span>
+                  <span>·</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Users size={13} /> {activeTrip.travelers} 人
+                  </span>
+                </div>
+                <h1 className="trip-strip-title">{activeTrip.title}</h1>
               </div>
-              <h1 className="trip-strip-title">{activeTrip.title}</h1>
             </div>
 
             <div className="trip-strip-stats">
