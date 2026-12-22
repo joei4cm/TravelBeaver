@@ -26,18 +26,19 @@ export function MapView({
     if (!containerRef.current || mapRef.current) return
 
     const map = L.map(containerRef.current, {
-      zoomControl: !compact,
+      zoomControl: false,
       scrollWheelZoom: !compact,
       attributionControl: !compact,
     }).setView([35.004, 135.755], 12)
 
-    L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-      {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        maxZoom: 19,
-      },
-    ).addTo(map)
+    if (!compact) {
+      L.control.zoom({ position: 'bottomright' }).addTo(map)
+    }
+
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19,
+    }).addTo(map)
 
     layerGroupRef.current = L.layerGroup().addTo(map)
     mapRef.current = map

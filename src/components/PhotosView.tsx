@@ -106,7 +106,7 @@ export function PhotosView({
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <select
             className="select"
-            style={{ width: 140 }}
+            style={{ width: 176 }}
             value={uploadDay}
             onChange={(e) => setUploadDay(Number(e.target.value))}
             aria-label="关联日程"
