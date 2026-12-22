@@ -10,6 +10,7 @@ import { MonthCalendarView } from './components/MonthCalendarView'
 import { NewTripModal } from './components/NewTripModal'
 import { PhotosView } from './components/PhotosView'
 import { SettingsModal } from './components/SettingsModal'
+import { ShareModal } from './components/ShareModal'
 import { StopModal } from './components/StopModal'
 import { WeekCalendarView } from './components/WeekCalendarView'
 import { SEED_PHOTOS, SEED_TRIPS } from './data/seedTrips'
@@ -25,6 +26,15 @@ import type {
   Trip,
   UserProfile,
 } from './types/travel'
+import {
+  deleteCloudPhoto,
+  fetchCloudWorkspace,
+  fetchSharedTrip,
+  isCloudEnabled,
+  joinSharedTrip,
+  uploadCloudPhoto,
+  upsertCloudTrip,
+} from './utils/cloudApi'
 import { addDays, computeTripStats, formatCurrency } from './utils/format'
 import {
   deleteStoredPhoto,
@@ -60,6 +70,7 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [newTripOpen, setNewTripOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [stopModalOpen, setStopModalOpen] = useState(false)
   const [editingStop, setEditingStop] = useState<TravelStop | null>(null)
@@ -103,6 +114,62 @@ export default function App() {
       .catch(() => {})
   }, [notify])
 
+  // Load encrypted cloud trips & R2 photos when authenticated with OAuth
+  useEffect(() => {
+    if (!isCloudEnabled() || user?.mode !== 'oauth') return
+    fetchCloudWorkspace().then((cloud) => {
+      if (!cloud) return
+      if (cloud.trips.length > 0) {
+        setTrips(cloud.trips)
+        setActiveTripId(cloud.trips[0].id)
+      }
+      if (cloud.photos.length > 0) {
+        setPhotos((prev) => {
+          const existingIds = new Set(cloud.photos.map((p) => p.id))
+          return [...cloud.photos, ...prev.filter((p) => !existingIds.has(p.id))]
+        })
+      }
+    })
+  }, [user])
+
+  // Handle incoming collaboration link (#share=<token>)
+  useEffect(() => {
+    const hash = window.location.hash
+    if (!hash.includes('share=')) return
+    const match = hash.match(/share=([^&]+)/)
+    if (!match) return
+    const shareToken = decodeURIComponent(match[1])
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+
+    if (isCloudEnabled() && user?.mode === 'oauth') {
+      joinSharedTrip(shareToken).then(async (joined) => {
+        if (!joined?.ok) {
+          notify('协作链接无效或已过期', 'warning')
+          return
+        }
+        const cloud = await fetchCloudWorkspace()
+        if (cloud?.trips.length) {
+          setTrips(cloud.trips)
+          setActiveTripId(joined.tripId)
+        }
+        notify('已加入协作行程，修改将自动加密同步', 'success')
+      })
+    } else {
+      fetchSharedTrip(shareToken).then((preview) => {
+        if (!preview?.trip) {
+          notify('协作链接无效或无法读取', 'warning')
+          return
+        }
+        setTrips((prev) => [preview.trip, ...prev.filter((t) => t.id !== preview.trip.id)])
+        setActiveTripId(preview.trip.id)
+        if (preview.photos?.length) {
+          setPhotos((prev) => [...preview.photos, ...prev])
+        }
+        notify(`正在预览「${preview.trip.title}」，登录后可参与协作编辑`, 'info')
+      })
+    }
+  }, [user, notify])
+
   // Load user-uploaded photos from IndexedDB on mount
   useEffect(() => {
     getAllStoredPhotos().then((stored) => {
@@ -135,11 +202,14 @@ export default function App() {
 
   function updateActiveTrip(updater: (trip: Trip) => Trip) {
     setTrips((prev) =>
-      prev.map((t) =>
-        t.id === activeTrip.id
-          ? { ...updater(t), updatedAt: new Date().toISOString() }
-          : t,
-      ),
+      prev.map((t) => {
+        if (t.id !== activeTrip.id) return t
+        const next = { ...updater(t), updatedAt: new Date().toISOString() }
+        if (isCloudEnabled() && user?.mode === 'oauth') {
+          upsertCloudTrip(next).catch(() => {})
+        }
+        return next
+      }),
     )
   }
 
@@ -248,12 +318,33 @@ export default function App() {
   }
 
   async function handleUploadPhoto(photo: TravelPhoto) {
+    if (isCloudEnabled() && user?.mode === 'oauth') {
+      const cloudPhoto = await uploadCloudPhoto(activeTrip.id, {
+        id: photo.id,
+        dayIndex: photo.dayIndex,
+        stopId: photo.stopId,
+        caption: photo.caption,
+        mood: photo.mood,
+        takenAt: photo.takenAt,
+        dataUrl: photo.url,
+        width: photo.width,
+        height: photo.height,
+      })
+      if (cloudPhoto) {
+        setPhotos((prev) => [cloudPhoto, ...prev])
+        notify('照片已加密上传至 Cloudflare R2 云相册', 'success')
+        return
+      }
+    }
     await saveStoredPhoto(photo)
     setPhotos((prev) => [photo, ...prev])
-    notify('照片已保存至旅途相册与集锦', 'success')
+    notify('照片已保存至本地旅途相册与集锦', 'success')
   }
 
   async function handleDeletePhoto(photoId: string) {
+    if (isCloudEnabled() && user?.mode === 'oauth') {
+      await deleteCloudPhoto(photoId).catch(() => {})
+    }
     await deleteStoredPhoto(photoId)
     setPhotos((prev) => prev.filter((p) => p.id !== photoId))
     notify('已删除照片', 'info')
@@ -286,6 +377,7 @@ export default function App() {
         onChangeView={setActiveView}
         onOpenImport={() => setImportOpen(true)}
         onOpenNewTrip={() => setNewTripOpen(true)}
+        onOpenShare={() => setShareOpen(true)}
         onOpenAuth={() => setAuthOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onSignOut={handleSignOut}
@@ -505,6 +597,15 @@ export default function App() {
           setActiveDay('all')
           notify(`已创建新行程「${trip.title}」`, 'success')
         }}
+      />
+
+      <ShareModal
+        open={shareOpen}
+        trip={activeTrip}
+        user={user}
+        onClose={() => setShareOpen(false)}
+        onOpenAuth={() => setAuthOpen(true)}
+        onNotify={notify}
       />
 
       <SettingsModal

@@ -1,0 +1,111 @@
+import type { AudienceTag, ExplorePlace, PlaceCategory } from '../types/travel'
+import { haversineKm } from './format'
+
+const KEY_GMAPS_API = 'travelbeaver_gmaps_api_key'
+
+export function loadGoogleMapsApiKey(): string {
+  const envKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim() || ''
+  try {
+    return localStorage.getItem(KEY_GMAPS_API)?.trim() || envKey
+  } catch {
+    return envKey
+  }
+}
+
+export function saveGoogleMapsApiKey(key: string): void {
+  if (!key.trim()) localStorage.removeItem(KEY_GMAPS_API)
+  else localStorage.setItem(KEY_GMAPS_API, key.trim())
+}
+
+function mapGoogleTypesToCategory(types: string[] = []): PlaceCategory {
+  if (types.some((t) => /restaurant|cafe|bakery|bar|food|meal/.test(t))) return 'food'
+  if (types.some((t) => /park|natural_feature|beach|campground/.test(t))) return 'nature'
+  if (types.some((t) => /lodging|hotel|resort/.test(t))) return 'stay'
+  if (types.some((t) => /shopping_mall|store|book_store|clothing/.test(t))) return 'shop'
+  if (types.some((t) => /transit_station|train_station|airport/.test(t))) return 'transit'
+  return 'sight'
+}
+
+function guessAudiencesFromTypes(types: string[] = [], rating?: number): AudienceTag[] {
+  const tags: AudienceTag[] = []
+  if (types.some((t) => /restaurant|cafe|bakery|food/.test(t))) tags.push('foodie', 'solo')
+  if (types.some((t) => /amusement|zoo|aquarium|museum|park/.test(t))) tags.push('family', 'senior')
+  if (types.some((t) => /tourist_attraction|point_of_interest|art_gallery/.test(t))) tags.push('photo', 'couple')
+  if ((rating || 0) >= 4.6 && !tags.includes('couple')) tags.push('couple')
+  return tags.length ? tags : ['solo', 'couple']
+}
+
+/**
+ * Live Google Places API (New) text search for restaurants, attractions, routes & fun recommendations.
+ * Uses the user's configured Google Maps API Key (supports VITE_GOOGLE_MAPS_API_KEY or Settings).
+ */
+export async function searchGooglePlacesLive(
+  query: string,
+  centerLat: number,
+  centerLng: number,
+  apiKey?: string,
+): Promise<ExplorePlace[]> {
+  const key = apiKey || loadGoogleMapsApiKey()
+  if (!key) return []
+
+  try {
+    const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': key,
+        'X-Goog-FieldMask':
+          'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.types,places.editorialSummary,places.googleMapsUri',
+      },
+      body: JSON.stringify({
+        textQuery: query,
+        languageCode: 'zh-CN',
+        maxResultCount: 12,
+        locationBias: {
+          circle: {
+            center: { latitude: centerLat, longitude: centerLng },
+            radius: 15000,
+          },
+        },
+      }),
+    })
+    if (!res.ok) return []
+    const data = await res.json()
+    const places = Array.isArray(data?.places) ? data.places : []
+    return places
+      .filter((p: { location?: { latitude: number; longitude: number } }) => p.location)
+      .map(
+        (p: {
+          id: string
+          displayName?: { text: string }
+          formattedAddress?: string
+          location: { latitude: number; longitude: number }
+          rating?: number
+          types?: string[]
+          editorialSummary?: { text: string }
+        }) => {
+          const cat = mapGoogleTypesToCategory(p.types)
+          const dist =
+            Math.round(
+              haversineKm(centerLat, centerLng, p.location.latitude, p.location.longitude) * 10,
+            ) / 10
+          return {
+            id: `gplace-${p.id}`,
+            title: p.displayName?.text || 'Google 推荐地点',
+            subtitle: p.editorialSummary?.text || p.formattedAddress || '来自 Google Places API 实时推荐',
+            category: cat,
+            lat: p.location.latitude,
+            lng: p.location.longitude,
+            address: p.formattedAddress,
+            rating: p.rating,
+            audiences: guessAudiencesFromTypes(p.types, p.rating),
+            notes: p.editorialSummary?.text || '来自 Google Maps Places API 实时检索。',
+            source: 'osm_live' as const,
+            distanceKm: dist,
+          }
+        },
+      )
+  } catch {
+    return []
+  }
+}

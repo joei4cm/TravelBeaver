@@ -11,7 +11,7 @@ on:
 jobs:
   deploy-worker:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -21,6 +21,37 @@ jobs:
         env:
           HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
         run: echo "ready=${HAS_CF}" >> "$GITHUB_OUTPUT"
+
+      - name: Provision D1 database & apply schema
+        if: steps.check.outputs.ready == 'true'
+        working-directory: cloudflare-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          DB_ID=$(npx --yes wrangler@4 d1 list --json | jq -r '.[] | select(.name=="travelbeaver-db") | .uuid' | head -n1)
+          if [ -z "$DB_ID" ]; then
+            echo "Creating D1 database travelbeaver-db..."
+            npx --yes wrangler@4 d1 create travelbeaver-db
+            DB_ID=$(npx --yes wrangler@4 d1 list --json | jq -r '.[] | select(.name=="travelbeaver-db") | .uuid' | head -n1)
+          fi
+          echo "Using D1 database_id: $DB_ID"
+          sed -i "s/AUTO_FILLED_BY_CI/${DB_ID}/g" wrangler.toml
+          npx --yes wrangler@4 d1 execute travelbeaver-db --remote --file=schema.sql
+
+      - name: Provision R2 bucket (if R2 enabled)
+        if: steps.check.outputs.ready == 'true'
+        working-directory: cloudflare-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! npx --yes wrangler@4 r2 bucket list | grep -q "travelbeaver-photos"; then
+            echo "Creating R2 bucket travelbeaver-photos..."
+            npx --yes wrangler@4 r2 bucket create travelbeaver-photos
+          else
+            echo "R2 bucket travelbeaver-photos already exists."
+          fi
 
       - name: Deploy Worker script
         if: steps.check.outputs.ready == 'true'
@@ -43,13 +74,15 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
         run: |
           jq -n '{
             GH_CLIENT_ID: env.GH_CLIENT_ID,
             GH_CLIENT_SECRET: env.GH_CLIENT_SECRET,
             GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
             GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
-            SESSION_SECRET: env.SESSION_SECRET
+            SESSION_SECRET: env.SESSION_SECRET,
+            DATA_ENCRYPTION_KEY: env.DATA_ENCRYPTION_KEY
           } | with_entries(select(.value != null and .value != ""))' | npx --yes wrangler@4 secret bulk
 
       - name: Skip notice

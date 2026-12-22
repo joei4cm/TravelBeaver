@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Download, RotateCcw, Upload, X } from 'lucide-react'
 import type { AuthConfig, Trip } from '../types/travel'
+import { loadGoogleMapsApiKey, saveGoogleMapsApiKey } from '../utils/googleMapsApi'
 
 interface SettingsModalProps {
   open: boolean
@@ -23,6 +24,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [googleClientId, setGoogleClientId] = useState(authConfig.googleClientId || '')
   const [githubClientId, setGithubClientId] = useState(authConfig.githubClientId || '')
+  const [gmapsApiKey, setGmapsApiKey] = useState(() => loadGoogleMapsApiKey())
   const fileRef = useRef<HTMLInputElement>(null)
 
   if (!open) return null
@@ -89,6 +91,19 @@ export function SettingsModal({
             </span>
           </div>
 
+          <div className="field">
+            <label className="field-label">Google Maps API Key（可选 · Places 实时检索）</label>
+            <input
+              className="input"
+              value={gmapsApiKey}
+              onChange={(e) => setGmapsApiKey(e.target.value)}
+              placeholder="AIzaSy..."
+            />
+            <span className="field-hint">
+              配置后「发现探索」将优先调用 Google Places API (New) 实时检索美食、景点与好玩推荐；留空则自动使用免 Key 的 OpenStreetMap 实时引擎。
+            </span>
+          </div>
+
           <div
             style={{
               padding: 16,
@@ -138,6 +153,7 @@ export function SettingsModal({
           <button
             className="btn btn-primary"
             onClick={() => {
+              saveGoogleMapsApiKey(gmapsApiKey)
               onSaveAuthConfig({
                 googleClientId: googleClientId.trim() || undefined,
                 githubClientId: githubClientId.trim() || undefined,

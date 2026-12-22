@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Settings,
+  Share2,
   Sparkles,
 } from 'lucide-react'
 import type { ActiveView, Trip, UserProfile } from '../types/travel'
@@ -25,6 +26,7 @@ interface HeaderProps {
   onChangeView: (view: ActiveView) => void
   onOpenImport: () => void
   onOpenNewTrip: () => void
+  onOpenShare: () => void
   onOpenAuth: () => void
   onOpenSettings: () => void
   onSignOut: () => void
@@ -48,6 +50,7 @@ export function Header({
   onChangeView,
   onOpenImport,
   onOpenNewTrip,
+  onOpenShare,
   onOpenAuth,
   onOpenSettings,
   onSignOut,
@@ -158,12 +161,22 @@ export function Header({
 
         <div className="header-right">
           <button
+            id="btn-open-share"
+            className="btn btn-secondary btn-sm"
+            onClick={onOpenShare}
+            title="分享与多人协作"
+          >
+            <Share2 size={14} />
+            <span className="hide-xs">协作</span>
+          </button>
+
+          <button
             id="btn-open-maps-import"
             className="btn btn-primary btn-sm"
             onClick={onOpenImport}
           >
             <MapPinPlus size={14} />
-            <span className="hide-xs">导入地图地点</span>
+            <span className="hide-xs">导入地点</span>
           </button>
 
           {user ? (

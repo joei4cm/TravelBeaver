@@ -6,7 +6,11 @@ compatibility_date = "2026-01-01"
 ALLOWED_ORIGIN = "https://joei4cm.github.io"
 FRONTEND_URL = "https://joei4cm.github.io/TravelBeaver/"
 
-# 可选：如果需要跨设备云端同步行程，请先创建 KV 命名空间并取消下面注释：
-# [[kv_namespaces]]
-# binding = "TRIPS_KV"
-# id = "替换为你的_KV_NAMESPACE_ID"
+[[d1_databases]]
+binding = "DB"
+database_name = "travelbeaver-db"
+database_id = "AUTO_FILLED_BY_CI"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "travelbeaver-photos"

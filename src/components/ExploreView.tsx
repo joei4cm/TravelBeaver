@@ -31,6 +31,7 @@ import {
   searchGeocodeNominatim,
   searchNearbyPlacesOverpass,
 } from '../utils/explore'
+import { loadGoogleMapsApiKey, searchGooglePlacesLive } from '../utils/googleMapsApi'
 import {
   buildGoogleMapsDirectionsUrl,
   fetchRoadRoute,
@@ -133,6 +134,24 @@ export function ExploreView({
 
   async function handleQueryNearby() {
     setLoadingLive(true)
+    const gKey = loadGoogleMapsApiKey()
+    if (gKey) {
+      const qLabel =
+        catFilter === 'food'
+          ? '人气美食 咖啡厅 餐厅'
+          : catFilter === 'nature'
+            ? '自然公园 观景台 庭园'
+            : catFilter === 'shop'
+              ? '特色书店 市集 购物'
+              : '热门好玩景点 推荐打卡'
+      const gPlaces = await searchGooglePlacesLive(qLabel, center.lat, center.lng, gKey)
+      if (gPlaces.length) {
+        setLivePlaces(gPlaces)
+        setLoadingLive(false)
+        onNotify(`已通过 Google Maps API 实时检索到 ${gPlaces.length} 处推荐`, 'success')
+        return
+      }
+    }
     const found = await searchNearbyPlacesOverpass(center.lat, center.lng, catFilter, 4500)
     setLoadingLive(false)
     if (found.length) {
@@ -147,6 +166,16 @@ export function ExploreView({
     e.preventDefault()
     if (!keyword.trim()) return
     setSearchingGeo(true)
+    const gKey = loadGoogleMapsApiKey()
+    if (gKey) {
+      const gPlaces = await searchGooglePlacesLive(keyword, center.lat, center.lng, gKey)
+      if (gPlaces.length) {
+        setLivePlaces(gPlaces)
+        setSearchingGeo(false)
+        onNotify(`Google Maps API 找到 ${gPlaces.length} 处结果，已展示在下方列表`, 'success')
+        return
+      }
+    }
     const hits = await searchGeocodeNominatim(keyword)
     setSearchingGeo(false)
     setGeocodeHits(hits)
