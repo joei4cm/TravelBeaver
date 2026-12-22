@@ -272,8 +272,8 @@ export function ExploreView({
               <span>
                 {dataSourceLabel ||
                   (hasGoogleKey
-                    ? '已连接 Google Places API (New) · 无假数据，点击上方标签立即实时查询'
-                    : '免 Key OpenStreetMap 实时检索 · 配置 API Key 可切换 Google 推荐')}
+                    ? 'Google Places 实时检索'
+                    : 'OSM 实时检索（可在设置配 Google Key）')}
               </span>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 添加到

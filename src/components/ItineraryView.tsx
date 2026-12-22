@@ -548,10 +548,10 @@ export function ItineraryView({
           }
           placeholder={
             lang === 'en'
-              ? 'Search place, Enter to jump, right-click to add…'
+              ? 'Search, Enter to jump, right-click add…'
               : lang === 'ja'
-                ? '検索して Enter で移動・右クリックで追加…'
-                : '搜索地点回车跳转，右键点击快速添加（免设时间）…'
+                ? '検索・Enter移動・右クリック追加…'
+                : '搜索地点回车跳转，右键直接添加…'
           }
           onJumpToPlace={(place) =>
             setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title })
