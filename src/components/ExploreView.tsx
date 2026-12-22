@@ -53,7 +53,7 @@ const MODE_OPTIONS: { id: TravelMode; label: string; icon: typeof Car }[] = [
   { id: 'driving', label: '自驾', icon: Car },
   { id: 'walking', label: '步行', icon: Footprints },
   { id: 'cycling', label: '骑行', icon: Bike },
-  { id: 'transit', label: '公交/轨道', icon: TrainFront },
+  { id: 'transit', label: '公交', icon: TrainFront },
 ]
 
 export function ExploreView({
@@ -343,7 +343,7 @@ export function ExploreView({
                 添加到
                 <select
                   className="select"
-                  style={{ width: 130, padding: '4px 8px', fontSize: 12 }}
+                  style={{ width: 156, padding: '4px 8px', fontSize: 12 }}
                   value={targetDay}
                   onChange={(e) => setTargetDay(Number(e.target.value))}
                 >
@@ -427,16 +427,16 @@ export function ExploreView({
           </>
         ) : (
           /* Route Finder Panel */
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div
               style={{
-                padding: 16,
+                padding: '12px 14px',
                 borderRadius: 'var(--radius-lg)',
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border-default)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 12,
+                gap: 9,
               }}
             >
               <div style={{ fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>

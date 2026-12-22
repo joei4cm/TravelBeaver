@@ -82,16 +82,17 @@ export function MapView({
   // Switch tile engine dynamically between OpenStreetMap and Google Maps
   useEffect(() => {
     const map = mapRef.current
-    if (!map) return
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current)
-    }
+    const layer = tileLayerRef.current
+    if (!map || !layer) return
     const cfg = TILE_CONFIG[mapEngine]
-    tileLayerRef.current = L.tileLayer(cfg.url, {
-      attribution: cfg.attribution,
-      maxZoom: cfg.maxZoom,
-    }).addTo(map)
-    tileLayerRef.current.bringToBack()
+    const prevAttr = mapEngine === 'osm' ? TILE_CONFIG.google.attribution : TILE_CONFIG.osm.attribution
+    if (map.attributionControl) {
+      map.attributionControl.removeAttribution(prevAttr)
+      map.attributionControl.addAttribution(cfg.attribution)
+    }
+    layer.options.maxZoom = cfg.maxZoom
+    layer.setUrl(cfg.url, false)
+    layer.redraw()
   }, [mapEngine])
 
   // Draw markers + fetch real road-following routes per day
