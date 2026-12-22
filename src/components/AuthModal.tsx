@@ -88,14 +88,6 @@ function GitHubIcon() {
   )
 }
 
-function WeChatIcon() {
-  return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="#07C160" aria-hidden="true">
-      <path d="M9.5 4C5.36 4 2 6.82 2 10.3c0 2.02 1.12 3.81 2.86 4.97l-.72 2.15 2.52-1.27c.88.28 1.84.45 2.84.45.32 0 .64-.02.95-.05-.21-.59-.33-1.22-.33-1.88 0-3.36 3.1-6.08 6.92-6.08.28 0 .56.02.83.05C16.97 5.95 13.56 4 9.5 4zm-2.4 4.2a1.05 1.05 0 1 1 0 2.1 1.05 1.05 0 0 1 0-2.1zm4.8 0a1.05 1.05 0 1 1 0 2.1 1.05 1.05 0 0 1 0-2.1zm5.14 1.68c-3.13 0-5.67 2.2-5.67 4.91 0 2.72 2.54 4.92 5.67 4.92.76 0 1.48-.13 2.14-.36l1.94.97-.55-1.66C21.84 17.77 22.7 16.36 22.7 14.8c0-2.72-2.54-4.92-5.66-4.92zm-1.88 3.22a.88.88 0 1 1 0 1.76.88.88 0 0 1 0-1.76zm3.76 0a.88.88 0 1 1 0 1.76.88.88 0 0 1 0-1.76z" />
-    </svg>
-  )
-}
-
 export function AuthModal({
   open,
   authConfig,
@@ -282,7 +274,7 @@ export function AuthModal({
             <BrandMark size={38} />
             <div>
               <h2 className="modal-title">登录海狸旅行</h2>
-              <p className="modal-sub">通过 Google、GitHub 或微信开启你的专属加密旅行空间</p>
+              <p className="modal-sub">通过 Google 或 GitHub 开启你的专属加密旅行空间</p>
             </div>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="关闭登录窗口">
@@ -345,41 +337,6 @@ export function AuthModal({
                   </div>
                 </div>
                 <CheckCircle2 size={16} style={{ opacity: 0.45 }} />
-              </button>
-
-              <button
-                id="auth-choose-wechat"
-                className="auth-provider-btn"
-                onClick={() => {
-                  if (apiBase) {
-                    window.location.href = `${apiBase}/auth/wechat/login`
-                    return
-                  }
-                  onAuthenticated({
-                    id: `wechat:local-${Date.now().toString(36)}`,
-                    provider: 'wechat',
-                    name: '微信旅人',
-                    handle: 'wechat_local',
-                    email: 'traveler@wechat.local',
-                    avatarUrl: '',
-                    mode: 'local',
-                    signedInAt: new Date().toISOString(),
-                  })
-                  onClose()
-                }}
-              >
-                <div className="auth-provider-icon" style={{ background: 'rgba(7, 193, 96, 0.1)' }}>
-                  <WeChatIcon />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>使用微信登录</div>
-                  <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                    {apiBase
-                      ? '桌面端扫码 / 微信内一键授权（需配置 WECHAT_APP_ID）'
-                      : '本地微信旅人模式'}
-                  </div>
-                </div>
-                <CheckCircle2 size={16} style={{ opacity: 0.45, color: '#07C160' }} />
               </button>
 
               <div

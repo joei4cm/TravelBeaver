@@ -264,9 +264,7 @@ export function Header({
                           ? 'Google'
                           : user.provider === 'github'
                             ? 'GitHub'
-                            : user.provider === 'wechat'
-                              ? 'WeChat'
-                              : 'Local'}
+                            : 'Local'}
                       </div>
                     </div>
                   </div>

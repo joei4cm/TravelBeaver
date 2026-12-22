@@ -34,11 +34,3 @@ npx cap open android
 Cloudflare Worker 已内置 `redirect=app` 深链接支持：
 - `GET /auth/google/login?redirect=app` → 授权后回调 `travelbeaver://auth?token=<JWT>`
 - `GET /auth/github/login?redirect=app` → 授权后回调 `travelbeaver://auth?token=<JWT>`
-- `GET /auth/wechat/login?redirect=app` → 授权后回调 `travelbeaver://auth?token=<JWT>`
-
-## 3. 微信登录配置说明
-在 GitHub Repo Secrets 中添加以下密钥并重新运行 **`Deploy Cloudflare Worker API`**：
-- `WECHAT_APP_ID`：微信开放平台（网站应用）AppID
-- `WECHAT_APP_SECRET`：微信开放平台（网站应用）AppSecret
-
-> 注意：微信开放平台网站应用需企业主体认证与已备案域名，并将授权回调域指向你的 Worker 域名（回调路径：`/auth/wechat/callback`）。

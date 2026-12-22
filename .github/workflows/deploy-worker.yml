@@ -75,8 +75,6 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
-          WECHAT_APP_ID: ${{ secrets.WECHAT_APP_ID }}
-          WECHAT_APP_SECRET: ${{ secrets.WECHAT_APP_SECRET }}
         run: |
           jq -n '{
             GH_CLIENT_ID: env.GH_CLIENT_ID,
@@ -84,9 +82,7 @@ jobs:
             GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
             GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
             SESSION_SECRET: env.SESSION_SECRET,
-            DATA_ENCRYPTION_KEY: env.DATA_ENCRYPTION_KEY,
-            WECHAT_APP_ID: env.WECHAT_APP_ID,
-            WECHAT_APP_SECRET: env.WECHAT_APP_SECRET
+            DATA_ENCRYPTION_KEY: env.DATA_ENCRYPTION_KEY
           } | with_entries(select(.value != null and .value != ""))' | npx --yes wrangler@4 secret bulk
 
       - name: Skip notice

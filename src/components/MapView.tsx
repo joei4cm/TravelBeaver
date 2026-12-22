@@ -122,6 +122,19 @@ export function MapView({
       zoomControl: false,
       scrollWheelZoom: !compact,
       attributionControl: !compact,
+      preferCanvas: true,
+      inertia: true,
+      inertiaDeceleration: 2800,
+      inertiaMaxSpeed: 1800,
+      zoomAnimation: true,
+      fadeAnimation: true,
+      markerZoomAnimation: true,
+      wheelDebounceTime: 40,
+      wheelPxPerZoomLevel: 80,
+      zoomSnap: 0.5,
+      zoomDelta: 0.5,
+      touchZoom: true,
+      bounceAtZoomLimits: false,
     }).setView([35.004, 135.755], 12)
 
     if (!compact) {
@@ -137,14 +150,29 @@ export function MapView({
       pane: 'osmPane',
       maxZoom: TILE_CONFIG.osm.maxZoom,
       attribution: TILE_CONFIG.osm.attribution,
-    }).addTo(map)
+      updateWhenZooming: false,
+      updateWhenIdle: true,
+      keepBuffer: 4,
+    })
 
     googleLayerRef.current = L.tileLayer(TILE_CONFIG.google.url, {
       pane: 'googlePane',
       subdomains: ['0', '1', '2', '3'],
       maxZoom: TILE_CONFIG.google.maxZoom,
       attribution: TILE_CONFIG.google.attribution,
-    }).addTo(map)
+      updateWhenZooming: false,
+      updateWhenIdle: true,
+      keepBuffer: 4,
+    })
+
+    // Only attach the active engine initially so Leaflet never double-fetches tiles
+    if (mapEngine === 'google') {
+      googleLayerRef.current.addTo(map)
+      osmPane.style.display = 'none'
+    } else {
+      osmLayerRef.current.addTo(map)
+      googlePane.style.display = 'none'
+    }
 
     routeLayerRef.current = L.layerGroup().addTo(map)
     markersLayerRef.current = L.layerGroup().addTo(map)
@@ -191,27 +219,28 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact])
 
-  // Switch tile engine cleanly via persistent panes
+  // Switch tile engine cleanly: hide inactive pane with display:none so it never decodes/renders during pan/zoom
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
     const osmPane = map.getPane('osmPane')
     const googlePane = map.getPane('googlePane')
-    if (osmPane && googlePane) {
+    const osmLayer = osmLayerRef.current
+    const googleLayer = googleLayerRef.current
+
+    if (osmPane && googlePane && osmLayer && googleLayer) {
       if (mapEngine === 'google') {
-        osmPane.style.opacity = '0'
-        osmPane.style.pointerEvents = 'none'
-        googlePane.style.opacity = '1'
+        if (!map.hasLayer(googleLayer)) googleLayer.addTo(map)
+        osmPane.style.display = 'none'
+        googlePane.style.display = ''
         googlePane.style.zIndex = '202'
         osmPane.style.zIndex = '200'
-        googleLayerRef.current?.redraw()
       } else {
-        googlePane.style.opacity = '0'
-        googlePane.style.pointerEvents = 'none'
-        osmPane.style.opacity = '1'
+        if (!map.hasLayer(osmLayer)) osmLayer.addTo(map)
+        googlePane.style.display = 'none'
+        osmPane.style.display = ''
         osmPane.style.zIndex = '202'
         googlePane.style.zIndex = '200'
-        osmLayerRef.current?.redraw()
       }
     }
     if (map.attributionControl) {
