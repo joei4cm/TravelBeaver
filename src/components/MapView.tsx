@@ -222,8 +222,28 @@ export function MapView({
     rawLat?: number,
     rawLng?: number,
   ) => {
-    const seedLat = rawLat ?? poiLat
-    const seedLng = rawLng ?? poiLng
+    const hasRawClick = rawLat !== undefined && rawLng !== undefined
+    const seedLat = hasRawClick ? rawLat : poiLat
+    const seedLng = hasRawClick ? rawLng : poiLng
+
+    // If user clicked directly on the map/road, stay precisely at that point (no forced OSRM jump/drift).
+    if (hasRawClick) {
+      setStreetViewTarget({
+        lat: seedLat,
+        lng: seedLng,
+        origLat: poiLat,
+        origLng: poiLng,
+        roadLat: seedLat,
+        roadLng: seedLng,
+        heading: 0,
+        mode: 'exact',
+        snapping: false,
+        title,
+      })
+      return
+    }
+
+    // Saved stop cards have building/POI interior coords — snap to nearest road outdoors
     setStreetViewTarget({
       lat: seedLat,
       lng: seedLng,
@@ -490,6 +510,16 @@ export function MapView({
       L.marker([selectedPoint.lat, selectedPoint.lng], { icon }).addTo(group)
     }
 
+    if (streetViewTarget) {
+      const svIcon = L.divIcon({
+        className: '',
+        html: `<div title="街景当前位置" style="width:18px;height:18px;border-radius:50%;background:#1D4E89;border:3px solid #FFFFFF;box-shadow:0 0 0 4px rgba(29,78,137,0.28),0 2px 8px rgba(0,0,0,0.38);"></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+      })
+      L.marker([streetViewTarget.lat, streetViewTarget.lng], { icon: svIcon, zIndexOffset: 900 }).addTo(group)
+    }
+
     if (originPt) {
       const icon = L.divIcon({
         className: '',
@@ -561,7 +591,7 @@ export function MapView({
     } else {
       setCustomRoute(null)
     }
-  }, [previewPlaces, selectedPoint, originPt, destPt, travelMode, compact])
+  }, [previewPlaces, selectedPoint, streetViewTarget, originPt, destPt, travelMode, compact])
 
   // Draw itinerary markers + fetch real road-following routes per day
   useEffect(() => {
