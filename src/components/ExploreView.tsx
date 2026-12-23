@@ -36,6 +36,7 @@ import {
   TRAVEL_MODE_META,
 } from '../utils/routing'
 import { MapView } from './MapView'
+import { CityAutocomplete } from './CityAutocomplete'
 
 interface ExploreViewProps {
   trip: Trip
@@ -293,28 +294,25 @@ export function ExploreView({
 
         {subTab === 'discover' ? (
           <>
-            {/* Explicit Region Picker: search in current trip region, any city/region (e.g. 北海道), or clear for global search */}
+            {/* Explicit Region Picker with live city autocomplete */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-              <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
-                <MapPin
-                  size={14}
-                  style={{
-                    position: 'absolute',
-                    left: 10,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    color: searchRegion.trim() ? 'var(--accent-terracotta)' : 'var(--ink-muted)',
-                  }}
-                />
-                <input
-                  className="input"
-                  style={{ paddingLeft: 30, height: 34, fontSize: 12.5 }}
-                  value={searchRegion}
-                  onChange={(e) => setSearchRegion(e.target.value)}
-                  placeholder="地区范围（留空则全球搜索，如：北海道）"
-                  aria-label="搜索地区"
-                />
-              </div>
+              <CityAutocomplete
+                id="explore-region-input"
+                value={searchRegion}
+                onChange={setSearchRegion}
+                onSelect={(m) => {
+                  setSearchRegion(m.title)
+                  setFocusPoint({
+                    lat: m.lat,
+                    lng: m.lng,
+                    label: m.title,
+                    bounds: m.bounds,
+                  })
+                }}
+                placeholder="选择城市或地区（留空则全球搜索）"
+                ariaLabel="搜索地区"
+                inputStyle={{ height: 34, fontSize: 12.5 }}
+              />
               {searchRegion.trim() ? (
                 <button
                   type="button"

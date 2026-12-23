@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { X } from 'lucide-react'
 import type { Trip } from '../types/travel'
 import { diffDays } from '../utils/format'
+import { CityAutocomplete } from './CityAutocomplete'
 
 interface NewTripModalProps {
   open: boolean
@@ -149,12 +150,14 @@ export function NewTripModal({ open, onClose, onCreate }: NewTripModalProps) {
           </div>
           <div className="form-grid-3">
             <div className="field">
-              <label className="field-label">目的地</label>
-              <input
-                className="input"
+              <label className="field-label">目的地（输入自动匹配）</label>
+              <CityAutocomplete
+                id="new-trip-region"
                 value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                placeholder="例如：意大利 · 阿马尔菲"
+                onChange={setRegion}
+                onSelect={(m) => setRegion(m.title)}
+                placeholder="例如：北海道、巴黎、京都…"
+                ariaLabel="选择目的地"
               />
             </div>
             <div className="field">
