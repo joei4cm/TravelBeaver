@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Bike,
+  Bus,
   Car,
   Compass,
   ExternalLink,
@@ -49,7 +50,8 @@ interface ExploreViewProps {
 }
 
 const MODE_OPTIONS: { id: TravelMode; label: string; icon: typeof Car }[] = [
-  { id: 'transit', label: '公交', icon: TrainFront },
+  { id: 'rail', label: '轨道', icon: TrainFront },
+  { id: 'bus', label: '公交', icon: Bus },
   { id: 'driving', label: '自驾', icon: Car },
   { id: 'walking', label: '步行', icon: Footprints },
   { id: 'cycling', label: '骑行', icon: Bike },
@@ -123,7 +125,7 @@ export function ExploreView({
     if (subTab !== 'route' || previewStops.length < 2) return
     let cancelled = false
     setRouteCompare({})
-    const modes: TravelMode[] = ['transit', 'driving', 'walking', 'cycling']
+    const modes: TravelMode[] = ['rail', 'bus', 'driving', 'walking', 'cycling']
     modes.forEach(async (m) => {
       const res = await fetchRoadRoute(previewStops, m)
       if (!cancelled) setRouteCompare((prev) => ({ ...prev, [m]: res }))

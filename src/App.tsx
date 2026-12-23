@@ -64,7 +64,7 @@ export default function App() {
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null)
   const [lang, setLang] = useState<AppLang>(() => loadLanguage())
   const [mapEngine, setMapEngine] = useState<MapEngine>('google')
-  const [travelMode, setTravelMode] = useState<TravelMode>('transit')
+  const [travelMode, setTravelMode] = useState<TravelMode>('rail')
   const [photos, setPhotos] = useState<TravelPhoto[]>(SEED_PHOTOS)
   const t = MESSAGES[lang]
 

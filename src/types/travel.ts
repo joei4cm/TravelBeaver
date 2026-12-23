@@ -94,7 +94,7 @@ export type ActiveView = 'itinerary' | 'explore' | 'schedule' | 'photos' | 'high
 
 export type MapEngine = 'osm' | 'google'
 
-export type TravelMode = 'driving' | 'walking' | 'cycling' | 'transit'
+export type TravelMode = 'driving' | 'walking' | 'cycling' | 'rail' | 'bus'
 
 export type AudienceTag = 'all' | 'family' | 'couple' | 'solo' | 'senior' | 'photo' | 'foodie'
 
@@ -119,12 +119,16 @@ export interface RouteStep {
   instruction: string
   distanceText: string
   durationText: string
-  mode: 'walk' | 'transit' | 'drive' | 'cycle'
+  mode: 'walk' | 'rail' | 'bus' | 'transit' | 'drive' | 'cycle'
   lineName?: string
   lineColor?: string
+  vehicleName?: string
+  headsign?: string
   numStops?: number
   departureStop?: string
   arrivalStop?: string
+  departureTime?: string
+  arrivalTime?: string
 }
 
 export interface DetailedRouteOption {

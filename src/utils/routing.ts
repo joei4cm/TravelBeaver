@@ -46,16 +46,27 @@ export const TRAVEL_MODE_META: Record<TravelMode, TravelModeMeta> = {
     googleMode: 'bicycling',
     description: '单车友好缓坡路线',
   },
-  transit: {
-    label: '公交/轨道',
+  rail: {
+    label: '轨道',
     osrmProfile: 'driving',
     color: '#3A5F78',
     dashArray: '14 5 3 5',
     weight: 4.5,
-    opacity: 0.88,
-    avgSpeedKmh: 24,
+    opacity: 0.9,
+    avgSpeedKmh: 34,
     googleMode: 'transit',
-    description: '轨道交通与巴士走廊估算',
+    description: '地铁、轻轨与城际铁路路线',
+  },
+  bus: {
+    label: '公交',
+    osrmProfile: 'driving',
+    color: '#0F766E',
+    dashArray: '8 6',
+    weight: 4.2,
+    opacity: 0.9,
+    avgSpeedKmh: 18,
+    googleMode: 'transit',
+    description: '市内巴士与接驳公交路线',
   },
 }
 
@@ -128,27 +139,31 @@ export async function fetchRoadRoute(
     )
     const distanceKm = Math.round((route.distance / 1000) * 10) / 10
 
-    // Adjust transit ETA realistically since OSRM uses road network
+    // Adjust rail/bus ETA realistically since OSRM uses road network
     const rawDurationMin = Math.round(route.duration / 60)
     const durationMin =
-      mode === 'transit'
-        ? Math.max(5, Math.round(rawDurationMin * 1.35 + (stops.length - 1) * 4))
-        : mode === 'walking'
-          ? Math.max(3, Math.round((distanceKm / 4.5) * 60))
-          : mode === 'cycling'
-            ? Math.max(3, Math.round((distanceKm / 14.5) * 60))
-            : Math.max(2, rawDurationMin)
+      mode === 'rail'
+        ? Math.max(5, Math.round(rawDurationMin * 1.15 + (stops.length - 1) * 4))
+        : mode === 'bus'
+          ? Math.max(6, Math.round(rawDurationMin * 1.65 + (stops.length - 1) * 5))
+          : mode === 'walking'
+            ? Math.max(3, Math.round((distanceKm / 4.5) * 60))
+            : mode === 'cycling'
+              ? Math.max(3, Math.round((distanceKm / 14.5) * 60))
+              : Math.max(2, rawDurationMin)
 
     const legs = (route.legs || []).map((leg: { distance: number; duration: number }, idx: number) => {
       const km = Math.round((leg.distance / 1000) * 10) / 10
       const dur =
-        mode === 'transit'
-          ? Math.max(5, Math.round((leg.duration / 60) * 1.35 + 4))
-          : mode === 'walking'
-            ? Math.max(2, Math.round((km / 4.5) * 60))
-            : mode === 'cycling'
-              ? Math.max(2, Math.round((km / 14.5) * 60))
-              : Math.max(2, Math.round(leg.duration / 60))
+        mode === 'rail'
+          ? Math.max(5, Math.round((leg.duration / 60) * 1.15 + 4))
+          : mode === 'bus'
+            ? Math.max(6, Math.round((leg.duration / 60) * 1.65 + 5))
+            : mode === 'walking'
+              ? Math.max(2, Math.round((km / 4.5) * 60))
+              : mode === 'cycling'
+                ? Math.max(2, Math.round((km / 14.5) * 60))
+                : Math.max(2, Math.round(leg.duration / 60))
       return {
         fromTitle: stops[idx]?.title || `站 ${idx + 1}`,
         toTitle: stops[idx + 1]?.title || `站 ${idx + 2}`,
@@ -293,9 +308,17 @@ export async function fetchDetailedRouteOptions(
 ): Promise<import('../types/travel').DetailedRouteOption[]> {
   if (waypoints.length < 2) return []
 
-  // Try real Google Directions TRANSIT for exact line names & transfer steps
-  if (mode === 'transit' && typeof window !== 'undefined') {
-    const gm = (window as any).google?.maps
+  // Try real Google Directions TRANSIT for exact rail/bus lines, headsign, stops & transfers
+  if ((mode === 'rail' || mode === 'bus') && typeof window !== 'undefined') {
+    let gm = (window as any).google?.maps
+    if (!gm?.DirectionsService) {
+      try {
+        const { loadGoogleMapsJs } = await import('./googleMapsLoader')
+        gm = await loadGoogleMapsJs()
+      } catch {
+        gm = null
+      }
+    }
     if (gm?.DirectionsService) {
       try {
         const origin = { lat: waypoints[0].lat, lng: waypoints[0].lng }
@@ -307,6 +330,16 @@ export async function fetchDetailedRouteOptions(
           location: { lat: w.lat, lng: w.lng },
           stopover: true,
         }))
+        const transitModes =
+          mode === 'rail'
+            ? [
+                gm.TransitMode?.SUBWAY || 'SUBWAY',
+                gm.TransitMode?.TRAIN || 'TRAIN',
+                gm.TransitMode?.RAIL || 'RAIL',
+                gm.TransitMode?.TRAM || 'TRAM',
+              ]
+            : [gm.TransitMode?.BUS || 'BUS']
+
         const svc = new gm.DirectionsService()
         const resp: any = await new Promise((resolve, reject) => {
           svc.route(
@@ -315,6 +348,7 @@ export async function fetchDetailedRouteOptions(
               destination,
               waypoints: mid.length > 0 && mid.length <= 8 ? mid : undefined,
               travelMode: gm.TravelMode?.TRANSIT || 'TRANSIT',
+              transitOptions: { modes: transitModes },
               provideRouteAlternatives: mid.length === 0,
             },
             (res: any, status: string) => {
@@ -334,25 +368,30 @@ export async function fetchDetailedRouteOptions(
             for (const st of leg.steps || []) {
               const isTransit = st.travel_mode === 'TRANSIT' && st.transit
               if (isTransit) {
-                const ln =
-                  st.transit.line?.short_name ||
-                  st.transit.line?.name ||
-                  '公交/轨道'
+                const line = st.transit.line || {}
+                const ln = line.short_name || line.name || (mode === 'rail' ? '轨道交通' : '公交')
+                const vehicleName = line.vehicle?.name || (mode === 'rail' ? '轨道' : '巴士')
+                const vType = String(line.vehicle?.type || '').toUpperCase()
+                const stepMode = /BUS|TROLLEY/.test(vType) ? 'bus' : 'rail'
                 lineNames.push(ln)
                 steps.push({
                   instruction: stripHtmlTags(st.instructions || `乘坐 ${ln}`),
                   distanceText: st.distance?.text || formatStepDist(st.distance?.value || 0),
                   durationText: st.duration?.text || '',
-                  mode: 'transit',
+                  mode: stepMode,
                   lineName: ln,
-                  lineColor: st.transit.line?.color || '#2563EB',
+                  lineColor: line.color || (stepMode === 'bus' ? '#0F766E' : '#3A5F78'),
+                  vehicleName,
+                  headsign: st.transit.headsign || undefined,
                   numStops: st.transit.num_stops || undefined,
                   departureStop: st.transit.departure_stop?.name || undefined,
                   arrivalStop: st.transit.arrival_stop?.name || undefined,
+                  departureTime: st.transit.departure_time?.text || undefined,
+                  arrivalTime: st.transit.arrival_time?.text || undefined,
                 })
               } else {
                 steps.push({
-                  instruction: stripHtmlTags(st.instructions || '步行'),
+                  instruction: stripHtmlTags(st.instructions || '步行换乘'),
                   distanceText: st.distance?.text || formatStepDist(st.distance?.value || 0),
                   durationText: st.duration?.text || '',
                   mode: 'walk',
@@ -361,9 +400,12 @@ export async function fetchDetailedRouteOptions(
             }
           }
           return {
-            id: `g-tr-${rIdx}`,
+            id: `g-${mode}-${rIdx}`,
             label: `方案 ${rIdx + 1}`,
-            summary: lineNames.length > 0 ? lineNames.join(' → ') : r.summary || '步行 / 公共交通',
+            summary:
+              lineNames.length > 0
+                ? lineNames.join(' → ')
+                : r.summary || (mode === 'rail' ? '步行 / 轨道' : '步行 / 公交'),
             distanceKm: Math.round((totalM / 1000) * 10) / 10,
             durationMin: Math.max(1, Math.round(totalSec / 60)),
             source: 'google_transit' as const,
@@ -396,16 +438,26 @@ export async function fetchDetailedRouteOptions(
       const km = Math.round((r.distance / 1000) * 10) / 10
       const rawMin = Math.round(r.duration / 60)
       const durMin =
-        mode === 'transit'
-          ? Math.max(5, Math.round(rawMin * 1.35 + (waypoints.length - 1) * 4))
-          : mode === 'walking'
-            ? Math.max(2, Math.round((km / 4.5) * 60))
-            : mode === 'cycling'
-              ? Math.max(2, Math.round((km / 14.5) * 60))
-              : Math.max(2, rawMin)
+        mode === 'rail'
+          ? Math.max(5, Math.round(rawMin * 1.15 + (waypoints.length - 1) * 4))
+          : mode === 'bus'
+            ? Math.max(6, Math.round(rawMin * 1.65 + (waypoints.length - 1) * 5))
+            : mode === 'walking'
+              ? Math.max(2, Math.round((km / 4.5) * 60))
+              : mode === 'cycling'
+                ? Math.max(2, Math.round((km / 14.5) * 60))
+                : Math.max(2, rawMin)
 
       const stepMode: import('../types/travel').RouteStep['mode'] =
-        mode === 'walking' ? 'walk' : mode === 'cycling' ? 'cycle' : mode === 'transit' ? 'transit' : 'drive'
+        mode === 'walking'
+          ? 'walk'
+          : mode === 'cycling'
+            ? 'cycle'
+            : mode === 'rail'
+              ? 'rail'
+              : mode === 'bus'
+                ? 'bus'
+                : 'drive'
 
       const steps: import('../types/travel').RouteStep[] = []
       ;(r.legs || []).forEach((leg: any, legIdx: number) => {
@@ -435,9 +487,11 @@ export async function fetchDetailedRouteOptions(
         id: `osrm-${mode}-${rIdx}`,
         label: routes.length > 1 ? `方案 ${rIdx + 1}` : meta.label,
         summary:
-          mode === 'transit'
-            ? '道路走廊估算（点击下方查看实时换乘）'
-            : `${waypoints[0]?.title || '起点'} → ${waypoints[waypoints.length - 1]?.title || '终点'}`,
+          mode === 'rail'
+            ? '轨道走廊估算（可点下方查看实时班次换乘）'
+            : mode === 'bus'
+              ? '公交走廊估算（可点下方查看实时线路换乘）'
+              : `${waypoints[0]?.title || '起点'} → ${waypoints[waypoints.length - 1]?.title || '终点'}`,
         distanceKm: km,
         durationMin: durMin,
         source: 'osrm' as const,
@@ -458,7 +512,16 @@ export async function fetchDetailedRouteOptions(
           instruction: `${l.fromTitle} → ${l.toTitle}`,
           distanceText: `${l.distanceKm} km`,
           durationText: formatRouteDuration(l.durationMin),
-          mode: mode === 'walking' ? 'walk' : mode === 'cycling' ? 'cycle' : mode === 'transit' ? 'transit' : 'drive',
+          mode:
+            mode === 'walking'
+              ? 'walk'
+              : mode === 'cycling'
+                ? 'cycle'
+                : mode === 'rail'
+                  ? 'rail'
+                  : mode === 'bus'
+                    ? 'bus'
+                    : 'drive',
         })),
       },
     ]

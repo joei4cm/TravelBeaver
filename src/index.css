@@ -3968,13 +3968,19 @@ img {
 }
 
 .route-mode-popover.expanded {
-  width: 324px;
+  width: 348px;
   max-width: calc(100% - 24px);
-  max-height: min(440px, calc(100% - 88px));
+  max-height: min(448px, calc(100% - 88px));
   padding: 12px;
 }
 .route-mode-popover.expanded .route-mode-grid {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.route-mode-popover.expanded .route-mode-btn {
+  padding: 0 4px;
+  font-size: 11px;
+  gap: 3px;
 }
 .route-options-wrap {
   display: flex;

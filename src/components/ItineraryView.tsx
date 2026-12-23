@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   Bike,
+  Bus,
   Car,
   CheckCircle2,
   Circle,
@@ -68,7 +69,8 @@ const MODE_ICON: Record<TravelMode, typeof Car> = {
   driving: Car,
   walking: Footprints,
   cycling: Bike,
-  transit: TrainFront,
+  rail: TrainFront,
+  bus: Bus,
 }
 
 export function ItineraryView({
@@ -360,7 +362,7 @@ export function ItineraryView({
                           ? Math.round(haversineKm(prev.lat, prev.lng, stop.lat, stop.lng) * 100) / 100
                           : 0
                       const estMin = prev
-                        ? Math.max(4, Math.round((distKm * 1.25 / modeMeta.avgSpeedKmh) * 60) + (travelMode === 'transit' ? 5 : 0))
+                        ? Math.max(4, Math.round((distKm * 1.25 / modeMeta.avgSpeedKmh) * 60) + (travelMode === 'rail' ? 4 : travelMode === 'bus' ? 5 : 0))
                         : 0
                       const cat = CATEGORY_META[stop.category]
                       const st = STATUS_META[stop.status]
@@ -535,7 +537,8 @@ export function ItineraryView({
           <div className="map-seg-pill" role="group" aria-label="Travel mode">
             {(
               [
-                ['transit', t.modeTransit, TrainFront],
+                ['rail', '轨道', TrainFront],
+                ['bus', '公交', Bus],
                 ['driving', t.modeDriving, Car],
                 ['walking', t.modeWalking, Footprints],
                 ['cycling', t.modeCycling, Bike],

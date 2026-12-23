@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import {
   Bike,
+  Bus,
   Car,
   CheckCircle2,
   Circle,
@@ -195,7 +196,7 @@ export function MapView({
   onPickCoordinate,
   onCopyText,
   mapEngine = 'google',
-  travelMode = 'transit',
+  travelMode = 'rail',
   onChangeTravelMode,
   onRouteLoaded,
   compact = false,
@@ -1571,7 +1572,8 @@ export function MapView({
           <div className="route-mode-grid">
             {(
               [
-                { id: 'transit', label: '公交', icon: TrainFront },
+                { id: 'rail', label: '轨道', icon: TrainFront },
+                { id: 'bus', label: '公交', icon: Bus },
                 { id: 'driving', label: '自驾', icon: Car },
                 { id: 'walking', label: '步行', icon: Footprints },
                 { id: 'cycling', label: '骑行', icon: Bike },
@@ -1590,7 +1592,7 @@ export function MapView({
                     loadPopoverDetails(routePopover.waypoints, id, routePopover.title)
                   }}
                 >
-                  <Icon size={13} />
+                  <Icon size={12.5} />
                   <span>{label}</span>
                 </button>
               )
@@ -1644,8 +1646,8 @@ export function MapView({
                               className="route-step-dot"
                               style={{
                                 background:
-                                  st.mode === 'transit'
-                                    ? st.lineColor || '#2563EB'
+                                  st.mode === 'rail' || st.mode === 'bus' || st.mode === 'transit'
+                                    ? st.lineColor || (st.mode === 'bus' ? '#0F766E' : '#3A5F78')
                                     : st.mode === 'walk'
                                       ? '#2D5A4A'
                                       : '#64748B',
@@ -1656,16 +1658,26 @@ export function MapView({
                                 {st.lineName && (
                                   <span
                                     className="route-line-badge"
-                                    style={{ background: st.lineColor || '#2563EB' }}
+                                    style={{ background: st.lineColor || (st.mode === 'bus' ? '#0F766E' : '#3A5F78') }}
                                   >
+                                    {st.vehicleName ? `${st.vehicleName} ` : ''}
                                     {st.lineName}
                                   </span>
                                 )}
-                                <span>{st.instruction}</span>
+                                <span>
+                                  {st.headsign ? `往「${st.headsign}」· ` : ''}
+                                  {st.instruction}
+                                </span>
                               </div>
                               <div className="route-step-meta tabular-nums">
                                 {st.departureStop && st.arrivalStop
-                                  ? `${st.departureStop} → ${st.arrivalStop}${st.numStops ? `（${st.numStops}站）` : ''}`
+                                  ? [
+                                      `${st.departureTime ? `${st.departureTime} ` : ''}${st.departureStop} → ${st.arrivalTime ? `${st.arrivalTime} ` : ''}${st.arrivalStop}`,
+                                      st.numStops ? `${st.numStops}站` : '',
+                                      st.durationText,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')
                                   : [st.distanceText, st.durationText].filter(Boolean).join(' · ')}
                               </div>
                             </div>

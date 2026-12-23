@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   BedDouble,
   Bike,
+  Bus,
   Car,
   CheckCircle2,
   ChevronDown,
@@ -90,7 +91,8 @@ interface MapWorkspaceProps {
 }
 
 const MODE_OPTIONS: { id: TravelMode; label: string; icon: typeof Car }[] = [
-  { id: 'transit', label: '公交', icon: TrainFront },
+  { id: 'rail', label: '轨道', icon: TrainFront },
+  { id: 'bus', label: '公交', icon: Bus },
   { id: 'driving', label: '自驾', icon: Car },
   { id: 'walking', label: '步行', icon: Footprints },
   { id: 'cycling', label: '骑行', icon: Bike },
@@ -841,7 +843,7 @@ export function MapWorkspace({
                               ? Math.round(haversineKm(prev.lat, prev.lng, stop.lat, stop.lng) * 100) / 100
                               : 0
                             const estMin = prev
-                              ? Math.max(4, Math.round((distKm * 1.25) / modeMeta.avgSpeedKmh * 60) + (travelMode === 'transit' ? 5 : 0))
+                              ? Math.max(4, Math.round((distKm * 1.25) / modeMeta.avgSpeedKmh * 60) + (travelMode === 'rail' ? 4 : travelMode === 'bus' ? 5 : 0))
                               : 0
                             const cat = CATEGORY_META[stop.category]
                             const st = STATUS_META[stop.status]
