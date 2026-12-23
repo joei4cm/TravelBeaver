@@ -23,10 +23,10 @@
   --border-default: rgba(19, 32, 36, 0.13);
   --border-strong: rgba(19, 32, 36, 0.22);
 
-  /* Brand & Semantic Accents (Coastal Teal primary + Sunset Coral warmth) */
-  --accent-terracotta: #0f6b66;
-  --accent-terracotta-hover: #0b5450;
-  --accent-terracotta-soft: rgba(15, 107, 102, 0.1);
+  /* Brand & Semantic Accents (Deep Blue default primary) */
+  --accent-terracotta: #1d4e89;
+  --accent-terracotta-hover: #163d6b;
+  --accent-terracotta-soft: rgba(29, 78, 137, 0.12);
 
   --accent-pine: #1e6f5c;
   --accent-pine-soft: rgba(30, 111, 92, 0.1);
@@ -3279,4 +3279,147 @@ img {
     width: auto;
     height: 210px;
   }
+}
+
+/* ----------------------------------------------------------------
+   Dark Theme Overrides ([data-theme="dark"])
+   ---------------------------------------------------------------- */
+[data-theme="dark"] {
+  --bg-canvas: #0f1419;
+  --bg-canvas-deep: #0b0f13;
+  --bg-surface: #161d24;
+  --bg-surface-elevated: #1b242c;
+  --bg-surface-tint: #1f2a33;
+  --bg-overlay: rgba(0, 0, 0, 0.64);
+
+  --ink-primary: #edf2f5;
+  --ink-secondary: #a9b6c0;
+  --ink-muted: #788894;
+  --ink-inverse: #0f1419;
+
+  --border-subtle: rgba(237, 242, 245, 0.08);
+  --border-default: rgba(237, 242, 245, 0.14);
+  --border-strong: rgba(237, 242, 245, 0.24);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 10px 26px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.62);
+
+  color-scheme: dark;
+}
+
+[data-theme="dark"] body {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 68% 42% at 10% 0%, rgba(74, 137, 220, 0.08), transparent 65%),
+    radial-gradient(ellipse 56% 40% at 92% 4%, rgba(217, 120, 67, 0.06), transparent 62%);
+}
+
+[data-theme="dark"] .top-header {
+  background: rgba(22, 29, 36, 0.88);
+  border-bottom-color: var(--border-subtle);
+}
+
+[data-theme="dark"] .mobile-view-bar {
+  background: rgba(22, 29, 36, 0.94);
+  border-top-color: var(--border-subtle);
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="dark"] .mw-panel,
+[data-theme="dark"] .map-place-card,
+[data-theme="dark"] .mw-route-pill,
+[data-theme="dark"] .mw-expand-pill,
+[data-theme="dark"] .streetview-pip-head {
+  background: rgba(22, 29, 36, 0.92);
+  border-color: var(--border-default);
+}
+
+[data-theme="dark"] .map-seg-pill,
+[data-theme="dark"] .map-search-box {
+  background: rgba(22, 29, 36, 0.92);
+  border-color: var(--border-default);
+}
+
+[data-theme="dark"] .map-workspace {
+  background: #0f1419;
+}
+
+/* Soft glare reduction for bright raster map tiles in dark mode */
+[data-theme="dark"] .leaflet-tile-pane {
+  filter: brightness(0.84) contrast(1.06) saturate(0.9);
+}
+
+[data-theme="dark"] .mw-day-pill.active {
+  background: var(--accent-terracotta);
+  border-color: var(--accent-terracotta);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .auth-gate-screen {
+  background: radial-gradient(circle at 18% 12%, rgba(74, 137, 220, 0.14), transparent 48%),
+    radial-gradient(circle at 86% 88%, rgba(217, 120, 67, 0.08), transparent 46%),
+    var(--bg-canvas);
+}
+
+[data-theme="dark"] .ai-msg.user {
+  background: var(--accent-terracotta);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .ai-msg.error {
+  background: rgba(163, 46, 34, 0.16);
+  border-color: rgba(243, 200, 195, 0.3);
+  color: #f4a49c;
+}
+
+[data-theme="dark"] .input,
+[data-theme="dark"] .select,
+[data-theme="dark"] .textarea {
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  border-color: var(--border-default);
+}
+
+/* Swatch picker styles for Appearance settings */
+.theme-swatches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.theme-swatch-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  transition: border-color var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+}
+.theme-swatch-btn:hover {
+  border-color: var(--border-default);
+}
+.theme-swatch-btn.active {
+  border-color: var(--accent-terracotta);
+  background: var(--accent-terracotta-soft);
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.theme-swatch-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
 }

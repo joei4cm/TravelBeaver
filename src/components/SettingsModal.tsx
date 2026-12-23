@@ -5,9 +5,12 @@ import {
   Download,
   ExternalLink,
   Loader2,
+  Monitor,
+  Moon,
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
   X,
@@ -25,6 +28,15 @@ import {
   type CopilotDeviceStart,
 } from '../utils/aiPlanner'
 import { LANG_LABELS, MESSAGES, type AppLang } from '../utils/i18n'
+import {
+  ACCENT_PRESETS,
+  loadAccentId,
+  loadThemeMode,
+  saveAccentId,
+  saveThemeMode,
+  type AccentId,
+  type ThemeMode,
+} from '../utils/theme'
 
 interface SettingsModalProps {
   open: boolean
@@ -55,6 +67,8 @@ export function SettingsModal({
   onResetDemo,
 }: SettingsModalProps) {
   const [aiStatus, setAiStatus] = useState<AiConfigState | null>(null)
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode())
+  const [accentId, setAccentId] = useState<AccentId>(() => loadAccentId())
   const [catalog, setCatalog] = useState<CatalogProvider[]>([])
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState('')
@@ -287,6 +301,56 @@ export function SettingsModal({
                   {LANG_LABELS[code].label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Appearance: Day / Night / System + Primary Accent Color (default Deep Blue) */}
+          <div className="field">
+            <label className="field-label">界面配色</label>
+            <div className="import-tabs" style={{ marginBottom: 8 }}>
+              {(
+                [
+                  { id: 'light', label: '白天', Icon: Sun },
+                  { id: 'dark', label: '黑夜', Icon: Moon },
+                  { id: 'system', label: '跟随系统', Icon: Monitor },
+                ] as const
+              ).map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`import-tab ${themeMode === id ? 'active' : ''}`}
+                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                  onClick={() => {
+                    setThemeMode(id)
+                    saveThemeMode(id)
+                  }}
+                >
+                  <Icon size={13} /> {label}
+                </button>
+              ))}
+            </div>
+            <div className="theme-swatches" role="radiogroup" aria-label="主色选择">
+              {ACCENT_PRESETS.map((preset) => {
+                const active = accentId === preset.id
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`theme-swatch-btn ${active ? 'active' : ''}`}
+                    onClick={() => {
+                      setAccentId(preset.id)
+                      saveAccentId(preset.id)
+                    }}
+                  >
+                    <span className="theme-swatch-dot" style={{ background: preset.primary }}>
+                      {active && <Check size={10} strokeWidth={3} />}
+                    </span>
+                    <span>{preset.label}</span>
+                  </button>
+                )
+              })}
             </div>
           </div>
 
