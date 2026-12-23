@@ -11,6 +11,15 @@ import {
   minutesToHHMM,
   parseTimeToMinutes,
 } from '../utils/format'
+import {
+  getDayStays,
+  getDayTransits,
+  getStayNights,
+  getStayRange,
+  getTransitMeta,
+  getTransitSpan,
+  isStay,
+} from '../utils/stayTransit'
 import { MonthCalendarView } from './MonthCalendarView'
 
 interface ScheduleViewProps {
@@ -44,6 +53,7 @@ function layoutDayBlocks(stops: TravelStop[], targetDayIdx: number): PositionedB
 
   for (const s of stops) {
     if (s.dayIndex < 0) continue
+    if (isStay(s)) continue
     const endDay = s.endDayIndex !== undefined ? s.endDayIndex : s.dayIndex
     if (targetDayIdx < s.dayIndex || targetDayIdx > endDay) continue
 
@@ -227,6 +237,45 @@ export function ScheduleView({
             </div>
           </div>
 
+          {(() => {
+            const dStay = getDayStays(trip.stops, focusedDay).departureStay
+            const dCross = getDayTransits(trip.stops, focusedDay).filter((t) => {
+              const [s, e] = getTransitSpan(t)
+              return e > s
+            })
+            if (!dStay && dCross.length === 0) return null
+            return (
+              <div className="cal-allday-bar">
+                {dStay && (
+                  <button
+                    type="button"
+                    className="cal-stay-strip"
+                    onClick={() => onEditStop(dStay)}
+                  >
+                    ⌂ 住宿：{dStay.title}
+                    {getStayNights(dStay) > 0
+                      ? `（D${getStayRange(dStay)[0] + 1}–D${getStayRange(dStay)[1] + 1} · ${getStayNights(dStay)}晚）`
+                      : ''}
+                  </button>
+                )}
+                {dCross.map((tr) => {
+                  const tm = getTransitMeta(tr)
+                  return (
+                    <button
+                      key={tr.id}
+                      type="button"
+                      className="cal-transit-strip"
+                      style={{ borderColor: tm.color, color: tm.color }}
+                      onClick={() => onEditStop(tr)}
+                    >
+                      {tm.emoji} {tr.title}（{tr.startTime}→{tr.endTime || '次日'}）
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })()}
+
           <div className="week-body-wrap" style={{ gridTemplateColumns: '64px 1fr', minWidth: 0 }}>
             <div className="week-time-col">
               {HOURS.map((h) => (
@@ -344,9 +393,26 @@ export function ScheduleView({
                     <div className="week-head-dow">{getWeekdayLabel(dateStr)}</div>
                     <div className="week-head-num tabular-nums">{Number(dayNum)}</div>
                     {inTrip ? (
-                      <span className="week-head-tag" style={{ background: getDayColor(tripDayIdx) }}>
-                        Day {tripDayIdx + 1}
-                      </span>
+                      <>
+                        <span className="week-head-tag" style={{ background: getDayColor(tripDayIdx) }}>
+                          Day {tripDayIdx + 1}
+                        </span>
+                        {(() => {
+                          const wStay = getDayStays(trip.stops, tripDayIdx).departureStay
+                          return wStay ? (
+                            <div
+                              className="cal-stay-chip"
+                              title={`住宿：${wStay.title}（点击编辑）`}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onEditStop(wStay)
+                              }}
+                            >
+                              ⌂ {wStay.title}
+                            </div>
+                          ) : null
+                        })()}
+                      </>
                     ) : (
                       <span style={{ fontSize: 10.5, color: 'var(--ink-muted)' }}>—</span>
                     )}

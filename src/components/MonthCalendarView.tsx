@@ -8,6 +8,8 @@ interface MonthCalendarViewProps {
   onJumpToDay: (dayIndex: number) => void
 }
 
+import { getDayStays, isSightStop } from '../utils/stayTransit'
+
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 
 function formatYMD(year: number, month: number, day: number): string {
@@ -80,9 +82,10 @@ export function MonthCalendarView({ trip, onJumpToDay }: MonthCalendarViewProps)
         {cells.map((cell) => {
           const dayIdx = diffDays(trip.startDate, cell.dateStr)
           const inTrip = dayIdx >= 0 && dayIdx < trip.days
+          const dayStay = inTrip ? getDayStays(trip.stops, dayIdx).departureStay : null
           const stops = inTrip
             ? trip.stops
-                .filter((s) => s.dayIndex === dayIdx)
+                .filter((s) => s.dayIndex === dayIdx && (isSightStop(s) || s.category === 'transit'))
                 .sort((a, b) => a.order - b.order)
             : []
           const doneCount = stops.filter((s) => s.status === 'done').length
@@ -108,7 +111,13 @@ export function MonthCalendarView({ trip, onJumpToDay }: MonthCalendarViewProps)
                 )}
               </div>
 
-              {stops.slice(0, 3).map((s) => (
+              {dayStay && (
+                <div className="cal-stay-chip month" title={`住宿：${dayStay.title}`}>
+                  ⌂ {dayStay.title}
+                </div>
+              )}
+
+              {stops.slice(0, dayStay ? 2 : 3).map((s) => (
                 <div
                   key={s.id}
                   className="month-stop-chip"
@@ -122,9 +131,9 @@ export function MonthCalendarView({ trip, onJumpToDay }: MonthCalendarViewProps)
                 </div>
               ))}
 
-              {stops.length > 3 && (
+              {stops.length > (dayStay ? 2 : 3) && (
                 <div style={{ fontSize: 10.5, color: 'var(--ink-muted)', paddingLeft: 2 }}>
-                  +{stops.length - 3} 处安排
+                  +{stops.length - (dayStay ? 2 : 3)} 处安排
                 </div>
               )}
 

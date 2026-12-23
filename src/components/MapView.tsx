@@ -35,6 +35,13 @@ import {
   snapToNearestRoad,
   TRAVEL_MODE_META,
 } from '../utils/routing'
+import {
+  getDayStays,
+  getTransitMeta,
+  isLongTransit,
+  isSightStop,
+  isStay,
+} from '../utils/stayTransit'
 import { StreetViewPane } from './StreetViewPane'
 
 interface MapViewProps {
@@ -670,8 +677,15 @@ export function MapView({
     markersGroup.clearLayers()
     routeGroup.clearLayers()
 
+    const activeDayStays = activeDay === 'all' ? null : getDayStays(stops, activeDay)
     const visibleStops =
-      activeDay === 'all' ? stops : stops.filter((s) => s.dayIndex === activeDay)
+      activeDay === 'all'
+        ? stops
+        : stops.filter(
+            (s) =>
+              s.dayIndex === activeDay ||
+              (activeDayStays?.activeStays.some((st) => st.id === s.id) ?? false),
+          )
 
     if (!visibleStops.length) {
       onRouteLoaded?.(null, false)
@@ -679,15 +693,69 @@ export function MapView({
     }
 
     const byDay = new Map<number, TravelStop[]>()
+    const sightDays = new Map<number, TravelStop[]>()
     visibleStops.forEach((s) => {
       const list = byDay.get(s.dayIndex) || []
       list.push(s)
       byDay.set(s.dayIndex, list)
+      if (isSightStop(s) && s.dayIndex >= 0) {
+        const sList = sightDays.get(s.dayIndex) || []
+        sList.push(s)
+        sightDays.set(s.dayIndex, sList)
+      }
     })
 
     const allLatLngs: L.LatLngExpression[] = []
+    const drawnStayIds = new Set<string>()
 
-    byDay.forEach((dayStops, dayIdx) => {
+    visibleStops.forEach((stop) => {
+      if (isStay(stop)) {
+        if (drawnStayIds.has(stop.id)) return
+        drawnStayIds.add(stop.id)
+        allLatLngs.push([stop.lat, stop.lng])
+        const isSelected = stop.id === selectedStopId
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="tb-stay-marker ${isSelected ? 'selected' : ''}" title="${stop.title}"><span>⌂</span></div>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          popupAnchor: [0, -16],
+        })
+        const marker = L.marker([stop.lat, stop.lng], { icon, zIndexOffset: 240 }).addTo(markersGroup)
+        if (!compact) {
+          marker.bindTooltip(`住宿：${stop.title}`, { direction: 'top', offset: [0, -16] })
+        }
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e)
+          setContextMenu(null)
+          setSelectedPoint(null)
+          onSelectStop(stop.id)
+        })
+      } else if (isLongTransit(stop)) {
+        allLatLngs.push([stop.lat, stop.lng])
+        const isSelected = stop.id === selectedStopId
+        const tm = getTransitMeta(stop)
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="tb-transit-marker ${isSelected ? 'selected' : ''}" style="background:${tm.color}" title="${stop.title}"><span>${tm.emoji}</span></div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+          popupAnchor: [0, -15],
+        })
+        const marker = L.marker([stop.lat, stop.lng], { icon, zIndexOffset: 220 }).addTo(markersGroup)
+        if (!compact) {
+          marker.bindTooltip(`${tm.label}：${stop.title}`, { direction: 'top', offset: [0, -15] })
+        }
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e)
+          setContextMenu(null)
+          setSelectedPoint(null)
+          onSelectStop(stop.id)
+        })
+      }
+    })
+
+    sightDays.forEach((dayStops, dayIdx) => {
       const sorted = [...dayStops].sort((a, b) => a.order - b.order)
       const markerColor = getDayColor(dayIdx)
 
@@ -739,17 +807,40 @@ export function MapView({
     const modeMeta = TRAVEL_MODE_META[travelMode]
     onRouteLoaded?.(null, true)
 
-    const dayEntries = Array.from(byDay.entries()).filter(([, list]) => list.length >= 2)
-    if (!dayEntries.length) {
+    // Build route chains starting from each day's departure stay -> numbered sights
+    const routeChains: { dayIdx: number; waypoints: TravelStop[]; returnTo: TravelStop | null }[] = []
+    sightDays.forEach((dayStops, dayIdx) => {
+      const sorted = [...dayStops].sort((a, b) => a.order - b.order)
+      const info = getDayStays(stops, dayIdx)
+      const waypoints = info.departureStay ? [info.departureStay, ...sorted] : sorted
+      const returnTo =
+        info.eveningStay && sorted.length > 0 && info.eveningStay.id !== sorted[sorted.length - 1].id
+          ? info.eveningStay
+          : null
+      if (waypoints.length >= 2) {
+        routeChains.push({ dayIdx, waypoints, returnTo })
+      }
+    })
+
+    if (!routeChains.length) {
       onRouteLoaded?.(null, false)
       return
     }
 
     Promise.all(
-      dayEntries.map(async ([dayIdx, dayStops]) => {
-        const sorted = [...dayStops].sort((a, b) => a.order - b.order)
-        const result = await fetchRoadRoute(sorted, travelMode)
-        return { dayIdx, result }
+      routeChains.map(async ({ dayIdx, waypoints, returnTo }) => {
+        const result = await fetchRoadRoute(waypoints, travelMode)
+        let returnCoords: [number, number][] | null = null
+        if (returnTo && waypoints.length > 0) {
+          const lastStop = waypoints[waypoints.length - 1]
+          if (Math.abs(lastStop.lat - returnTo.lat) > 0.0004 || Math.abs(lastStop.lng - returnTo.lng) > 0.0004) {
+            returnCoords = [
+              [lastStop.lat, lastStop.lng],
+              [returnTo.lat, returnTo.lng],
+            ]
+          }
+        }
+        return { dayIdx, result, returnCoords }
       }),
     ).then((results) => {
       if (requestIdRef.current !== reqId || !routeLayerRef.current) return
@@ -760,7 +851,7 @@ export function MapView({
       const allLegs = []
       let anyFallback = false
 
-      for (const { dayIdx, result } of results) {
+      for (const { dayIdx, result, returnCoords } of results) {
         totalDistance += result.distanceKm
         totalDuration += result.durationMin
         allLegs.push(...result.legs)
@@ -784,6 +875,17 @@ export function MapView({
           lineCap: 'round',
           lineJoin: 'round',
         }).addTo(routeLayerRef.current)
+
+        // Subtle dashed return line back to evening hotel
+        if (returnCoords) {
+          L.polyline(returnCoords, {
+            color: '#2D5A4A',
+            weight: 2.5,
+            opacity: 0.6,
+            dashArray: '6 8',
+            lineCap: 'round',
+          }).addTo(routeLayerRef.current)
+        }
       }
 
       onRouteLoaded?.(

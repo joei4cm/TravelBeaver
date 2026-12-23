@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ExternalLink, Trash2, X } from 'lucide-react'
 import type { PlaceCategory, StopStatus, TravelStop, Trip } from '../types/travel'
 import { addDays, CATEGORY_META, STATUS_META } from '../utils/format'
+import { TRANSIT_TYPE_META, type TransitSubtype } from '../utils/stayTransit'
 
 interface StopModalProps {
   open: boolean
@@ -27,6 +28,7 @@ export function StopModal({
   const [dayIndex, setDayIndex] = useState(defaultDayIndex)
   const [endDayIndex, setEndDayIndex] = useState<string>('')
   const [category, setCategory] = useState<PlaceCategory>('sight')
+  const [transitType, setTransitType] = useState<TransitSubtype>('flight')
   const [status, setStatus] = useState<StopStatus>('planned')
   const [startTime, setStartTime] = useState('10:00')
   const [endTime, setEndTime] = useState('')
@@ -49,6 +51,7 @@ export function StopModal({
         editingStop.endDayIndex !== undefined ? String(editingStop.endDayIndex) : '',
       )
       setCategory(editingStop.category)
+      setTransitType(editingStop.transitType || 'flight')
       setStatus(editingStop.status)
       setStartTime(editingStop.startTime)
       setEndTime(editingStop.endTime || '')
@@ -67,6 +70,7 @@ export function StopModal({
       setDayIndex(defaultDayIndex)
       setEndDayIndex('')
       setCategory('sight')
+      setTransitType('flight')
       setStatus(defaultDayIndex < 0 ? 'draft' : 'planned')
       setStartTime('10:00')
       setEndTime('')
@@ -82,6 +86,24 @@ export function StopModal({
   }, [open, editingStop, defaultDayIndex, trip.stops])
 
   if (!open) return null
+
+  const isStayForm = category === 'stay'
+  const isTransitForm = category === 'transit'
+  const stayNights =
+    isStayForm && dayIndex >= 0 && endDayIndex !== '' && Number(endDayIndex) > dayIndex
+      ? Number(endDayIndex) - dayIndex
+      : 0
+
+  function handleCategoryChange(next: PlaceCategory) {
+    setCategory(next)
+    if (next === 'stay' && !editingStop) {
+      setStartTime('15:00')
+      setEndTime('11:00')
+      if (dayIndex >= 0 && dayIndex + 1 < trip.days) {
+        setEndDayIndex(String(dayIndex + 1))
+      }
+    }
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -105,10 +127,11 @@ export function StopModal({
       title: title.trim(),
       subtitle: subtitle.trim() || undefined,
       category,
+      transitType: isTransitForm ? transitType : undefined,
       status: dayIndex < 0 ? 'draft' : status,
       startTime,
       endTime: endTime.trim() || undefined,
-      durationMinutes: Math.max(15, Number(durationMinutes) || 60),
+      durationMinutes: isStayForm ? 60 : Math.max(15, Number(durationMinutes) || 60),
       assignees: parsedAssignees.length ? parsedAssignees : undefined,
       cost: Math.max(0, Number(cost) || 0),
       currency: trip.currency,
@@ -157,13 +180,15 @@ export function StopModal({
 
           <div className="form-grid-2">
             <div className="field">
-              <label className="field-label">出发 / 所在日程</label>
+              <label className="field-label">
+                {isStayForm ? '入住日期' : isTransitForm ? '出发日期' : '所在日程'}
+              </label>
               <select
                 className="select"
                 value={dayIndex}
                 onChange={(e) => setDayIndex(Number(e.target.value))}
               >
-                <option value={-1}>待排期 (Draft 备选)</option>
+                <option value={-1}>想去清单 (待排期)</option>
                 {Array.from({ length: trip.days }).map((_, d) => (
                   <option key={d} value={d}>
                     Day {d + 1} · {addDays(trip.startDate, d)}
@@ -172,14 +197,20 @@ export function StopModal({
               </select>
             </div>
             <div className="field">
-              <label className="field-label">抵达日程（跨天交通可选）</label>
+              <label className="field-label">
+                {isStayForm
+                  ? `退房日期${stayNights > 0 ? `（共 ${stayNights} 晚）` : ''}`
+                  : isTransitForm
+                    ? '抵达日期（跨天可选）'
+                    : '结束日期（可选）'}
+              </label>
               <select
                 className="select"
                 value={endDayIndex}
                 onChange={(e) => setEndDayIndex(e.target.value)}
                 disabled={dayIndex < 0}
               >
-                <option value="">同一天</option>
+                <option value="">{isStayForm ? '当天退房 / 单日' : '同一天'}</option>
                 {Array.from({ length: trip.days }).map((_, d) =>
                   d >= dayIndex ? (
                     <option key={d} value={String(d)}>
@@ -197,7 +228,7 @@ export function StopModal({
               <select
                 className="select"
                 value={category}
-                onChange={(e) => setCategory(e.target.value as PlaceCategory)}
+                onChange={(e) => handleCategoryChange(e.target.value as PlaceCategory)}
               >
                 {Object.entries(CATEGORY_META).map(([k, v]) => (
                   <option key={k} value={k}>
@@ -206,20 +237,37 @@ export function StopModal({
                 ))}
               </select>
             </div>
-            <div className="field">
-              <label className="field-label">状态</label>
-              <select
-                className="select"
-                value={status}
-                onChange={(e) => setStatus(e.target.value as StopStatus)}
-              >
-                {Object.entries(STATUS_META).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {isTransitForm ? (
+              <div className="field">
+                <label className="field-label">交通类型</label>
+                <select
+                  className="select"
+                  value={transitType}
+                  onChange={(e) => setTransitType(e.target.value as TransitSubtype)}
+                >
+                  {Object.entries(TRANSIT_TYPE_META).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.emoji} {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="field">
+                <label className="field-label">状态</label>
+                <select
+                  className="select"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as StopStatus)}
+                >
+                  {Object.entries(STATUS_META).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="field">
               <label className="field-label">预计花费 ({trip.currency})</label>
               <input
@@ -232,9 +280,11 @@ export function StopModal({
             </div>
           </div>
 
-          <div className="form-grid-3">
+          <div className={isStayForm ? 'form-grid-2' : 'form-grid-3'}>
             <div className="field">
-              <label className="field-label">出发 / 开始时间</label>
+              <label className="field-label">
+                {isStayForm ? '入住时间' : isTransitForm ? '出发时间' : '开始时间'}
+              </label>
               <input
                 className="input"
                 type="time"
@@ -243,7 +293,9 @@ export function StopModal({
               />
             </div>
             <div className="field">
-              <label className="field-label">抵达 / 结束时间</label>
+              <label className="field-label">
+                {isStayForm ? '退房时间' : isTransitForm ? '抵达时间' : '结束时间'}
+              </label>
               <input
                 className="input"
                 type="time"
@@ -251,17 +303,19 @@ export function StopModal({
                 onChange={(e) => setEndTime(e.target.value)}
               />
             </div>
-            <div className="field">
-              <label className="field-label">停留时长（分钟）</label>
-              <input
-                className="input"
-                type="number"
-                min={15}
-                step={15}
-                value={durationMinutes}
-                onChange={(e) => setDurationMinutes(Number(e.target.value))}
-              />
-            </div>
+            {!isStayForm && (
+              <div className="field">
+                <label className="field-label">停留 / 行程时长（分钟）</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={15}
+                  step={15}
+                  value={durationMinutes}
+                  onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                />
+              </div>
+            )}
           </div>
 
           <div className="field">

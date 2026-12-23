@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  BedDouble,
   Bike,
   Car,
   CheckCircle2,
@@ -8,6 +9,7 @@ import {
   Circle,
   Clock,
   Compass,
+  CornerDownLeft,
   ExternalLink,
   Footprints,
   GripVertical,
@@ -51,6 +53,15 @@ import {
   formatRouteDuration,
   TRAVEL_MODE_META,
 } from '../utils/routing'
+import {
+  getDayStays,
+  getDayTransits,
+  getStayNights,
+  getStayRange,
+  getTransitMeta,
+  getTransitSpan,
+  isSightStop,
+} from '../utils/stayTransit'
 import { CityAutocomplete } from './CityAutocomplete'
 import { MapSearchBox, type MapSearchJumpTarget } from './MapSearchBox'
 import { MapView } from './MapView'
@@ -658,13 +669,36 @@ export function MapWorkspace({
               ) : (
                 <div className="mw-stops-wrap">
                   {displayedDays.map((d) => {
+                    const dayStays = getDayStays(scheduledStops, d)
+                    const dayTransits = getDayTransits(scheduledStops, d)
+                    const showStays = catFilter === 'all' || catFilter === 'stay'
+                    const showTransits = catFilter === 'all' || catFilter === 'transit'
                     const dayStops = scheduledStops
-                      .filter((s) => s.dayIndex === d)
+                      .filter((s) => s.dayIndex === d && isSightStop(s))
                       .filter((s) => catFilter === 'all' || s.category === catFilter)
                       .sort((a, b) => a.order - b.order)
-                    if (catFilter !== 'all' && dayStops.length === 0) return null
+                    const hasAnyContent =
+                      dayStops.length > 0 ||
+                      (showStays && Boolean(dayStays.departureStay)) ||
+                      (showTransits && dayTransits.length > 0)
+                    if (catFilter !== 'all' && !hasAnyContent) return null
                     const color = getDayColor(d)
                     const dateStr = addDays(trip.startDate, d)
+                    const depStay = showStays ? dayStays.departureStay : null
+                    const eveStay = showStays ? dayStays.eveningStay : null
+                    const depIsCheckIn = depStay ? getStayRange(depStay)[0] === d : false
+                    const depIsCheckOut = depStay
+                      ? getStayRange(depStay)[1] === d && getStayNights(depStay) > 0
+                      : false
+                    const depTag = depIsCheckOut
+                      ? `退房${depStay?.endTime ? ` ${depStay.endTime}` : ''}`
+                      : depIsCheckIn
+                        ? `入住${depStay?.startTime ? ` ${depStay.startTime}` : ''}`
+                        : '出发住宿'
+                    const showReturnRow =
+                      Boolean(eveStay) &&
+                      dayStops.length > 0 &&
+                      !(eveStay && getStayRange(eveStay)[1] === d && getStayNights(eveStay) > 0)
                     return (
                       <div key={d} className="mw-day-section">
                         {activeDay === 'all' && (
@@ -679,9 +713,84 @@ export function MapWorkspace({
                             <span style={{ color: 'var(--ink-muted)', fontSize: 11 }}>{dayStops.length} 处</span>
                           </div>
                         )}
+
+                        {/* Top daily accommodation bar */}
+                        {depStay && (
+                          <div
+                            className={`stay-banner-row ${selectedStopId === depStay.id ? 'selected' : ''}`}
+                            onClick={() => onSelectStop(depStay.id)}
+                          >
+                            <BedDouble size={13.5} style={{ color: '#2D5A4A', flexShrink: 0 }} />
+                            <div className="stay-banner-main">
+                              <span className="stay-banner-title">{depStay.title}</span>
+                              <span className="stay-banner-meta">
+                                {depTag}
+                                {getStayNights(depStay) > 0 ? ` · ${getStayNights(depStay)}晚` : ''}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="mw-inline-btn"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onEditStop(depStay)
+                              }}
+                              title="编辑住宿"
+                            >
+                              <Pencil size={11.5} />
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Long-haul transit ticket strips (flight / train / ferry) */}
+                        {showTransits &&
+                          dayTransits.map((tr) => {
+                            const tm = getTransitMeta(tr)
+                            const [tStart, tEnd] = getTransitSpan(tr)
+                            const isCrossDay = tEnd > tStart
+                            const spanLabel = isCrossDay
+                              ? `D${tStart + 1}→D${tEnd + 1}`
+                              : tr.endTime
+                                ? `${tr.startTime}–${tr.endTime}`
+                                : tr.startTime
+                            return (
+                              <div
+                                key={`${tr.id}-${d}`}
+                                className={`transit-ticket-row ${selectedStopId === tr.id ? 'selected' : ''}`}
+                                style={{ borderLeftColor: tm.color }}
+                                onClick={() => onSelectStop(tr.id)}
+                              >
+                                <span className="transit-ticket-emoji" aria-hidden="true">
+                                  {tm.emoji}
+                                </span>
+                                <div className="transit-ticket-main">
+                                  <div className="transit-ticket-title">{tr.title}</div>
+                                  <div className="transit-ticket-meta tabular-nums">
+                                    <span>{tm.label}</span>
+                                    <span>·</span>
+                                    <span>{spanLabel}</span>
+                                    {isCrossDay && tr.endTime ? <span>· 抵 {tr.endTime}</span> : null}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="mw-inline-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    onEditStop(tr)
+                                  }}
+                                  title="编辑交通"
+                                >
+                                  <Pencil size={11.5} />
+                                </button>
+                              </div>
+                            )
+                          })}
+
                         <div className="mw-stop-list">
                           {dayStops.map((stop, idx) => {
-                            const prev = idx > 0 ? dayStops[idx - 1] : null
+                            const prev = idx > 0 ? dayStops[idx - 1] : depStay
+                            const isFromStay = idx === 0 && Boolean(depStay)
                             const distKm = prev
                               ? Math.round(haversineKm(prev.lat, prev.lng, stop.lat, stop.lng) * 100) / 100
                               : 0
@@ -692,14 +801,15 @@ export function MapWorkspace({
                             const st = STATUS_META[stop.status]
                             return (
                               <div key={stop.id}>
-                                {prev && (
+                                {prev && distKm > 0.05 && (
                                   <div className="transit-connector" style={{ gap: 6, margin: '2px 0' }}>
                                     <span className="transit-line" />
                                     <span
                                       className="badge status-planned tabular-nums"
                                       style={{ fontSize: 10.5, padding: '1px 7px', color: modeMeta.color }}
                                     >
-                                      <ModeIcon size={10.5} /> {modeMeta.label} {estMin}分 · {distKm.toFixed(1)}km
+                                      <ModeIcon size={10.5} /> {isFromStay ? '从住宿出发 · ' : ''}
+                                      {modeMeta.label} {estMin}分 · {distKm.toFixed(1)}km
                                     </span>
                                   </div>
                                 )}
@@ -788,6 +898,15 @@ export function MapWorkspace({
                             )
                           })}
                         </div>
+                        {showReturnRow && eveStay && (
+                          <div
+                            className="stay-return-row"
+                            onClick={() => onSelectStop(eveStay.id)}
+                          >
+                            <CornerDownLeft size={12} />
+                            <span>返回 {eveStay.title}</span>
+                          </div>
+                        )}
                       </div>
                     )
                   })}
