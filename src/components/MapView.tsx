@@ -6,8 +6,11 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Eye,
   Flag,
   MapPinPlus,
+  Maximize2,
+  Minimize2,
   Navigation,
   Pencil,
   Star,
@@ -23,7 +26,7 @@ import type {
   TravelStop,
 } from '../types/travel'
 import { CATEGORY_META, formatCurrency, formatDuration, getDayColor, STATUS_META } from '../utils/format'
-import { searchNearbyGooglePlaces } from '../utils/googleMapsApi'
+import { loadGoogleMapsApiKey, searchNearbyGooglePlaces } from '../utils/googleMapsApi'
 import {
   buildGoogleMapsDirectionsUrl,
   fetchRoadRoute,
@@ -193,6 +196,8 @@ export function MapView({
   const [originPt, setOriginPt] = useState<CoordPoint | null>(null)
   const [destPt, setDestPt] = useState<CoordPoint | null>(null)
   const [customRoute, setCustomRoute] = useState<RouteResult | null>(null)
+  const [streetViewTarget, setStreetViewTarget] = useState<{ lat: number; lng: number; title: string } | null>(null)
+  const [streetViewExpanded, setStreetViewExpanded] = useState(false)
 
   // Initialize Leaflet map once with persistent OSM & Google panes
   useEffect(() => {
@@ -747,6 +752,20 @@ export function MapView({
                   <Pencil size={12.5} /> 编辑
                 </button>
               )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ height: 31, fontSize: 12, padding: '0 10px' }}
+                onClick={() =>
+                  setStreetViewTarget({
+                    lat: activeStop.lat,
+                    lng: activeStop.lng,
+                    title: activeStop.title,
+                  })
+                }
+              >
+                <Eye size={13} /> 街景
+              </button>
               <a
                 href={gmapsUrl}
                 target="_blank"
@@ -896,6 +915,20 @@ export function MapView({
             >
               设为终点
             </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ height: 32, fontSize: 12, padding: '0 10px' }}
+              onClick={() =>
+                setStreetViewTarget({
+                  lat: selectedPoint.lat,
+                  lng: selectedPoint.lng,
+                  title: selectedPoint.label || '街景预览',
+                })
+              }
+            >
+              <Eye size={13} /> 街景
+            </button>
             <a
               href={`https://www.google.com/maps/search/?api=1&query=${selectedPoint.lat},${selectedPoint.lng}`}
               target="_blank"
@@ -1044,6 +1077,73 @@ export function MapView({
           )}
         </div>
       )}
+
+      {/* Floating Street View Mini-Window (Picture-in-Picture) */}
+      {!compact && streetViewTarget && (() => {
+        const gKey = loadGoogleMapsApiKey()
+        const embedUrl = gKey
+          ? `https://www.google.com/maps/embed/v1/streetview?key=${encodeURIComponent(gKey)}&location=${streetViewTarget.lat},${streetViewTarget.lng}&heading=0&pitch=0&fov=85`
+          : `https://maps.google.com/maps?q=&layer=c&cbll=${streetViewTarget.lat},${streetViewTarget.lng}&cbp=11,0,0,0,0&output=svembed`
+        const externalUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${streetViewTarget.lat},${streetViewTarget.lng}`
+        return (
+          <div
+            className={`streetview-pip ${streetViewExpanded ? 'expanded' : ''}`}
+            role="dialog"
+            aria-label={`街景：${streetViewTarget.title}`}
+          >
+            <div className="streetview-pip-head">
+              <span className="streetview-pip-title">
+                <Eye size={13} style={{ color: 'var(--accent-terracotta)', flexShrink: 0 }} />
+                <span>{streetViewTarget.title}</span>
+              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                <a
+                  href={externalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="icon-btn"
+                  style={{ width: 26, height: 26 }}
+                  title="在 Google Maps 中打开全景街景"
+                  aria-label="在 Google Maps 打开街景"
+                >
+                  <ExternalLink size={13} />
+                </a>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 26, height: 26 }}
+                  onClick={() => setStreetViewExpanded((v) => !v)}
+                  title={streetViewExpanded ? '还原小窗' : '放大街景'}
+                  aria-label={streetViewExpanded ? '还原小窗' : '放大街景'}
+                >
+                  {streetViewExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 26, height: 26 }}
+                  onClick={() => {
+                    setStreetViewTarget(null)
+                    setStreetViewExpanded(false)
+                  }}
+                  aria-label="关闭街景"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+            <iframe
+              key={`${streetViewTarget.lat},${streetViewTarget.lng}`}
+              src={embedUrl}
+              title={`街景预览 ${streetViewTarget.title}`}
+              className="streetview-pip-frame"
+              loading="lazy"
+              allowFullScreen
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+          </div>
+        )
+      })()}
     </div>
   )
 }

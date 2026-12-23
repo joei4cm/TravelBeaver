@@ -3136,3 +3136,69 @@ img {
     padding: 12px 13px;
   }
 }
+
+/* ----------------------------------------------------------------
+   Floating Street View Mini-Window (Picture-in-Picture inside Map)
+   ---------------------------------------------------------------- */
+.streetview-pip {
+  position: absolute;
+  top: 66px;
+  right: 16px;
+  z-index: 620;
+  width: 340px;
+  height: 248px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: popIn var(--t-fast);
+  transition: width 0.2s ease, height 0.2s ease;
+}
+
+.streetview-pip.expanded {
+  width: min(640px, calc(100% - 32px));
+  height: min(440px, calc(100% - 108px));
+}
+
+.streetview-pip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.streetview-pip-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.streetview-pip-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #e9eeec;
+}
+
+@media (max-width: 768px) {
+  .streetview-pip,
+  .streetview-pip.expanded {
+    top: 94px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    height: 210px;
+  }
+}

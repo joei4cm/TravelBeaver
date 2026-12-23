@@ -556,7 +556,10 @@ export function MapWorkspace({
                     type="button"
                     className="btn btn-ghost btn-sm"
                     style={{ height: 24, padding: '0 7px', fontSize: 11.5 }}
-                    onClick={() => onAddStop(-1)}
+                    onClick={() => {
+                      setTargetDay(-1)
+                      onChangePanelMode('explore')
+                    }}
                   >
                     <Plus size={12} /> 收集
                   </button>
@@ -600,7 +603,7 @@ export function MapWorkspace({
                 )}
               </div>
 
-              {/* Compact category filter + add button */}
+              {/* Compact category filter + add button (enters Explore directly) */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 }}>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
                   <button
@@ -625,9 +628,12 @@ export function MapWorkspace({
                 </div>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
-                  style={{ height: 26, padding: '0 8px', fontSize: 11.5, flexShrink: 0 }}
-                  onClick={() => onAddStop(currentDayForAdd)}
+                  className="btn btn-primary btn-sm"
+                  style={{ height: 26, padding: '0 9px', fontSize: 11.5, flexShrink: 0 }}
+                  onClick={() => {
+                    setTargetDay(currentDayForAdd)
+                    onChangePanelMode('explore')
+                  }}
                 >
                   <Plus size={12} /> {lang === 'en' ? 'Add' : lang === 'ja' ? '追加' : '添加'}
                 </button>
@@ -889,22 +895,32 @@ export function MapWorkspace({
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {dataSourceLabel || (hasGoogleKey ? 'Google Places 实时搜索' : 'OpenStreetMap 实时搜索')}
                 </span>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                  加入
-                  <select
-                    className="select"
-                    style={{ width: 92, padding: '2px 6px', fontSize: 11.5, height: 26 }}
-                    value={targetDay}
-                    onChange={(e) => setTargetDay(Number(e.target.value))}
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    加入
+                    <select
+                      className="select"
+                      style={{ width: 92, padding: '2px 6px', fontSize: 11.5, height: 26 }}
+                      value={targetDay}
+                      onChange={(e) => setTargetDay(Number(e.target.value))}
+                    >
+                      <option value={-1}>想去清单</option>
+                      {Array.from({ length: trip.days }).map((_, d) => (
+                        <option key={d} value={d}>
+                          Day {d + 1}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ height: 26, padding: '0 6px', fontSize: 11.5, color: 'var(--accent-terracotta)' }}
+                    onClick={() => onAddStop(targetDay)}
                   >
-                    <option value={-1}>想去清单</option>
-                    {Array.from({ length: trip.days }).map((_, d) => (
-                      <option key={d} value={d}>
-                        Day {d + 1}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    手动录入
+                  </button>
+                </div>
               </div>
 
               {explorePlaces.length === 0 ? (
