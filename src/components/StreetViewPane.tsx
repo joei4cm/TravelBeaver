@@ -96,13 +96,27 @@ export function StreetViewPane({
         })
 
         setStatus('ready')
+        window.setTimeout(() => {
+          try {
+            gm.event?.trigger(pano, 'resize')
+          } catch {
+            // ignore
+          }
+        }, 80)
       })
       .catch(() => {
         if (!cancelled) setStatus('fallback')
       })
 
+    const safetyTimer = window.setTimeout(() => {
+      if (!cancelled && !panoRef.current) {
+        setStatus('fallback')
+      }
+    }, 6000)
+
     return () => {
       cancelled = true
+      window.clearTimeout(safetyTimer)
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current)
         rafRef.current = null
@@ -146,6 +160,11 @@ export function StreetViewPane({
             pano.setPov({ heading: heading || 0, pitch: 0 })
             setStatus('ready')
             posCbRef.current?.(pLat, pLng)
+            try {
+              gm.event?.trigger(pano, 'resize')
+            } catch {
+              // ignore
+            }
           } else if (allowRetry) {
             // If no outdoor pano within 80m, widen to 180m outdoor; then fallback to default
             if (useOutdoor && radius < 150) {
@@ -179,10 +198,10 @@ export function StreetViewPane({
   }
 
   return (
-    <div className={className} style={{ position: 'relative', background: 'var(--bg-canvas)' }}>
+    <div className={className} style={{ position: 'relative', minHeight: 0, background: 'var(--bg-canvas)' }}>
       <div
         ref={containerRef}
-        style={{ width: '100%', height: '100%' }}
+        style={{ position: 'absolute', inset: 0 }}
         aria-label={`街景预览 ${title}`}
       />
       {status === 'loading' && (

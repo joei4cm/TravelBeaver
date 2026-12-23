@@ -34,7 +34,7 @@ export function loadGoogleMapsJs(): Promise<any> {
     }
 
     const script = document.createElement('script')
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&libraries=streetView`
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly`
     script.async = true
     script.defer = true
     script.dataset.tbGmapsJs = '1'
