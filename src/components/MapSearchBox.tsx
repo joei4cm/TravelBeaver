@@ -99,6 +99,7 @@ export function MapSearchBox({
   return (
     <div className="map-search-box">
       <form
+        className="map-search-form"
         onSubmit={handleSearch}
         style={{
           display: 'flex',
@@ -106,7 +107,7 @@ export function MapSearchBox({
           gap: 6,
           padding: '4px 6px 4px 12px',
           borderRadius: 'var(--radius-full)',
-          background: 'rgba(255, 253, 249, 0.96)',
+          background: 'var(--bg-surface-elevated)',
           backdropFilter: 'blur(12px)',
           border: '1px solid var(--border-default)',
           boxShadow: 'var(--shadow-sm)',
@@ -157,12 +158,13 @@ export function MapSearchBox({
 
       {open && (results.length > 0 || hint) && (
         <div
+          className="map-search-dropdown"
           style={{
             marginTop: 6,
             maxHeight: 240,
             overflowY: 'auto',
             borderRadius: 'var(--radius-md)',
-            background: 'rgba(255, 253, 249, 0.98)',
+            background: 'var(--bg-surface-elevated)',
             backdropFilter: 'blur(12px)',
             border: '1px solid var(--border-default)',
             boxShadow: 'var(--shadow-lg)',

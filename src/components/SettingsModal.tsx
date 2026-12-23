@@ -380,7 +380,7 @@ export function SettingsModal({
             </div>
 
             {catalogError && (
-              <div style={{ fontSize: 12, color: '#a32e22' }}>{catalogError}</div>
+              <div style={{ fontSize: 12, color: 'var(--color-danger, #a32e22)' }}>{catalogError}</div>
             )}
 
             {/* Featured quick pills from models.dev */}
@@ -629,7 +629,7 @@ export function SettingsModal({
               <div
                 style={{
                   fontSize: 12,
-                  color: aiMsg.type === 'ok' ? 'var(--accent-pine)' : '#a32e22',
+                  color: aiMsg.type === 'ok' ? 'var(--accent-pine)' : 'var(--color-danger, #a32e22)',
                 }}
               >
                 {aiMsg.text}
@@ -641,7 +641,7 @@ export function SettingsModal({
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  style={{ color: '#a32e22', height: 28 }}
+                  style={{ color: 'var(--color-danger, #a32e22)', height: 28 }}
                   onClick={handleClearAi}
                 >
                   <Trash2 size={13} /> 清除当前模型配置

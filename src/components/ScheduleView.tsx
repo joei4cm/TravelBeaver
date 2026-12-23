@@ -26,17 +26,6 @@ const END_HOUR = 23
 const HOUR_HEIGHT = 56
 const HOURS = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => START_HOUR + i)
 
-const CATEGORY_BG: Record<string, string> = {
-  sight: '#FAEBE7',
-  museum: '#F1ECF4',
-  food: '#FAF0E2',
-  cafe: '#F3ECE5',
-  stay: '#E7F0EC',
-  transit: '#E7EEF2',
-  shop: '#F3E7EB',
-  nature: '#E8F0EA',
-}
-
 interface PositionedBlock {
   stop: TravelStop
   startMin: number
@@ -276,13 +265,13 @@ export function ScheduleView({
                   <div
                     key={`${blk.stop.id}-${focusedDay}`}
                     className={`week-event ${blk.stop.status === 'done' ? 'done' : ''}`}
+                    data-cat={blk.stop.category}
                     style={{
                       top: Math.max(2, topPx),
                       height: heightPx,
                       left: `calc(${blk.col * widthPct}% + 6px)`,
                       width: `calc(${widthPct}% - 12px)`,
                       right: 'auto',
-                      background: CATEGORY_BG[blk.stop.category] || '#f6f2ea',
                       borderLeft: `3.5px solid ${cat.color}`,
                     }}
                     draggable
@@ -416,13 +405,13 @@ export function ScheduleView({
                         <div
                           key={`${blk.stop.id}-${tripDayIdx}`}
                           className={`week-event ${blk.stop.status === 'done' ? 'done' : ''}`}
+                          data-cat={blk.stop.category}
                           style={{
                             top: Math.max(2, topPx),
                             height: heightPx,
                             left: `calc(${blk.col * widthPct}% + 2px)`,
                             width: `calc(${widthPct}% - 4px)`,
                             right: 'auto',
-                            background: CATEGORY_BG[blk.stop.category] || '#f6f2ea',
                             borderLeft: `3px solid ${cat.color}`,
                           }}
                           draggable

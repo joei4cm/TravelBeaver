@@ -3423,3 +3423,240 @@ img {
   color: #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
 }
+
+/* Additional dark mode fixes for badges, cards, menus, calendars & controls */
+[data-theme="dark"] .cat-sight { background: rgba(229, 128, 94, 0.18); color: #f4a487; }
+[data-theme="dark"] .cat-museum { background: rgba(169, 140, 198, 0.18); color: #d3bced; }
+[data-theme="dark"] .cat-food { background: rgba(224, 160, 82, 0.18); color: #f0c080; }
+[data-theme="dark"] .cat-cafe { background: rgba(196, 152, 112, 0.18); color: #e2be98; }
+[data-theme="dark"] .cat-stay { background: rgba(61, 165, 139, 0.18); color: #7cd4bd; }
+[data-theme="dark"] .cat-transit { background: rgba(96, 152, 204, 0.18); color: #9bc5ec; }
+[data-theme="dark"] .cat-shop { background: rgba(206, 124, 154, 0.18); color: #e8abc2; }
+[data-theme="dark"] .cat-nature { background: rgba(88, 178, 118, 0.18); color: #90dba8; }
+
+[data-theme="dark"] .status-draft { background: rgba(74, 137, 220, 0.14); color: #9ec0f2; border-color: rgba(74, 137, 220, 0.35); }
+[data-theme="dark"] .status-planned { background: rgba(237, 242, 245, 0.08); color: var(--ink-secondary); }
+[data-theme="dark"] .status-active { background: rgba(224, 160, 82, 0.2); color: #f0c080; }
+[data-theme="dark"] .status-done { background: rgba(61, 165, 139, 0.2); color: #7cd4bd; }
+[data-theme="dark"] .status-skipped { background: rgba(237, 242, 245, 0.05); color: var(--ink-muted); }
+
+[data-theme="dark"] .trip-strip,
+[data-theme="dark"] .pool-tray,
+[data-theme="dark"] .map-pill,
+[data-theme="dark"] .map-legend {
+  background: rgba(22, 29, 36, 0.92);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+[data-theme="dark"] .map-seg-btn {
+  color: var(--ink-secondary);
+}
+[data-theme="dark"] .map-seg-btn:hover {
+  color: var(--ink-primary);
+}
+[data-theme="dark"] .map-seg-btn.active {
+  background: var(--accent-terracotta);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .pool-chip,
+[data-theme="dark"] .auth-oauth-btn,
+[data-theme="dark"] .trip-switcher-btn,
+[data-theme="dark"] .user-menu-btn,
+[data-theme="dark"] .icon-btn:hover,
+[data-theme="dark"] .btn-secondary {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+[data-theme="dark"] .btn-secondary:hover,
+[data-theme="dark"] .auth-oauth-btn:hover,
+[data-theme="dark"] .trip-switcher-btn:hover {
+  background: var(--bg-surface-tint);
+  border-color: var(--border-strong);
+}
+[data-theme="dark"] .auth-oauth-btn svg[fill="#1F2421"] {
+  fill: #edf2f5;
+}
+
+[data-theme="dark"] .trip-menu,
+[data-theme="dark"] .user-menu,
+[data-theme="dark"] .city-ac-menu,
+[data-theme="dark"] .map-search-dropdown,
+[data-theme="dark"] .modal-card,
+[data-theme="dark"] .ai-drawer {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+[data-theme="dark"] .trip-menu-item:hover,
+[data-theme="dark"] .user-menu-action:hover,
+[data-theme="dark"] .city-ac-item:hover,
+[data-theme="dark"] .city-ac-item.active,
+[data-theme="dark"] .map-search-item:hover {
+  background: var(--bg-surface-tint);
+}
+
+[data-theme="dark"] .view-tabs,
+[data-theme="dark"] .import-tabs,
+[data-theme="dark"] .mw-mode-switch {
+  background: var(--bg-canvas);
+  border-color: var(--border-subtle);
+}
+
+[data-theme="dark"] .view-tab.active,
+[data-theme="dark"] .import-tab.active,
+[data-theme="dark"] .mw-mode-btn.active {
+  background: var(--bg-surface-elevated);
+  color: var(--ink-primary);
+}
+
+[data-theme="dark"] .week-day-col.in-trip {
+  background: var(--bg-surface);
+}
+[data-theme="dark"] .month-cell.other-month {
+  background: rgba(15, 20, 25, 0.65);
+  color: var(--ink-muted);
+}
+
+[data-theme="dark"] .upload-dropzone {
+  background: linear-gradient(135deg, rgba(27, 36, 44, 0.92), rgba(22, 29, 36, 0.85));
+  border-color: var(--border-strong);
+}
+
+[data-theme="dark"] .map-search-input {
+  background: transparent;
+  color: var(--ink-primary);
+}
+[data-theme="dark"] .map-search-input::placeholder {
+  color: var(--ink-muted);
+}
+
+[data-theme="dark"] .leaflet-control-zoom a {
+  background: rgba(22, 29, 36, 0.94) !important;
+  color: var(--ink-primary) !important;
+  border-color: var(--border-default) !important;
+}
+[data-theme="dark"] .leaflet-control-zoom a:hover {
+  background: var(--bg-surface-tint) !important;
+}
+[data-theme="dark"] .leaflet-control-attribution {
+  background: rgba(15, 20, 25, 0.72) !important;
+  color: var(--ink-muted) !important;
+}
+[data-theme="dark"] .leaflet-control-attribution a {
+  color: var(--ink-secondary) !important;
+}
+
+[data-theme="dark"] .btn-primary {
+  background: var(--accent-terracotta);
+  color: #ffffff;
+}
+[data-theme="dark"] .btn-primary:hover {
+  background: var(--accent-terracotta-hover);
+}
+
+[data-theme="dark"] .toast {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-default);
+  color: var(--ink-primary);
+}
+
+[data-theme="dark"] .mw-stop-card,
+[data-theme="dark"] .stop-card,
+[data-theme="dark"] .mw-day-pill,
+[data-theme="dark"] .day-chip {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-subtle);
+  color: var(--ink-primary);
+}
+
+[data-theme="dark"] .map-place-notes,
+[data-theme="dark"] .map-nearby-item {
+  background: var(--bg-canvas);
+  border-color: var(--border-subtle);
+  color: var(--ink-secondary);
+}
+[data-theme="dark"] .map-nearby-item.active {
+  background: var(--accent-terracotta-soft);
+  border-color: var(--accent-terracotta);
+  color: var(--ink-primary);
+}
+
+/* Additional dark mode polish from visual audit */
+[data-theme="dark"] {
+  --color-danger: #f87171;
+}
+
+[data-theme="dark"] .ai-fab {
+  background: var(--accent-terracotta);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+[data-theme="dark"] .ai-fab:hover {
+  background: var(--accent-terracotta-hover);
+  filter: brightness(1.08);
+}
+
+[data-theme="dark"] .btn-danger {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.38);
+}
+[data-theme="dark"] .btn-danger:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #fecaca;
+}
+
+[data-theme="dark"] .map-search-box {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+[data-theme="dark"] .map-search-form {
+  background: rgba(22, 29, 36, 0.94) !important;
+  border-color: var(--border-default) !important;
+}
+
+/* Week / Day timeline event cards: light mode defaults & dark mode tinted surfaces */
+.week-event[data-cat="sight"] { background: #FAEBE7; }
+.week-event[data-cat="museum"] { background: #F1ECF4; }
+.week-event[data-cat="food"] { background: #FAF0E2; }
+.week-event[data-cat="cafe"] { background: #F3ECE5; }
+.week-event[data-cat="stay"] { background: #E7F0EC; }
+.week-event[data-cat="transit"] { background: #E7EEF2; }
+.week-event[data-cat="shop"] { background: #F3E7EB; }
+.week-event[data-cat="nature"] { background: #E8F0EA; }
+
+[data-theme="dark"] .week-event {
+  color: var(--ink-primary);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+[data-theme="dark"] .week-event[data-cat="sight"] { background: rgba(229, 128, 94, 0.22); }
+[data-theme="dark"] .week-event[data-cat="museum"] { background: rgba(169, 140, 198, 0.22); }
+[data-theme="dark"] .week-event[data-cat="food"] { background: rgba(224, 160, 82, 0.22); }
+[data-theme="dark"] .week-event[data-cat="cafe"] { background: rgba(196, 152, 112, 0.22); }
+[data-theme="dark"] .week-event[data-cat="stay"] { background: rgba(61, 165, 139, 0.22); }
+[data-theme="dark"] .week-event[data-cat="transit"] { background: rgba(96, 152, 204, 0.22); }
+[data-theme="dark"] .week-event[data-cat="shop"] { background: rgba(206, 124, 154, 0.22); }
+[data-theme="dark"] .week-event[data-cat="nature"] { background: rgba(88, 178, 118, 0.22); }
+[data-theme="dark"] .week-event-time { color: var(--ink-secondary); }
+[data-theme="dark"] .week-event-title { color: #f3f6f8; }
+
+[data-theme="dark"] .transit-connector {
+  color: var(--ink-secondary);
+}
+[data-theme="dark"] .transit-line {
+  background: var(--border-strong);
+}
+
+[data-theme="dark"] .leaflet-container .leaflet-control-attribution {
+  background: rgba(15, 20, 25, 0.78) !important;
+  color: var(--ink-muted) !important;
+}
+[data-theme="dark"] .leaflet-container .leaflet-control-attribution a {
+  color: var(--ink-secondary) !important;
+}
+
