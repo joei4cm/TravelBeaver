@@ -257,6 +257,42 @@ export function MapView({
     })
   }
 
+  // Keep Street View synchronized when it is already open and user clicks another place/stop
+  const streetViewOpenRef = useRef(false)
+  const lastSvKeyRef = useRef('')
+  useEffect(() => {
+    streetViewOpenRef.current = Boolean(streetViewTarget)
+    if (!streetViewTarget) lastSvKeyRef.current = ''
+  }, [streetViewTarget])
+
+  useEffect(() => {
+    if (compact || !streetViewOpenRef.current) return
+    if (selectedPoint && !selectedPoint.loading) {
+      const key = `pt:${selectedPoint.lat.toFixed(5)},${selectedPoint.lng.toFixed(5)}`
+      if (lastSvKeyRef.current !== key) {
+        lastSvKeyRef.current = key
+        openStreetView(
+          selectedPoint.lat,
+          selectedPoint.lng,
+          selectedPoint.label || '街景预览',
+          selectedPoint.rawLat,
+          selectedPoint.rawLng,
+        )
+      }
+      return
+    }
+    if (!selectedPoint && selectedStopId) {
+      const st = stops.find((s) => s.id === selectedStopId)
+      if (st) {
+        const key = `st:${st.id}`
+        if (lastSvKeyRef.current !== key) {
+          lastSvKeyRef.current = key
+          openStreetView(st.lat, st.lng, st.title)
+        }
+      }
+    }
+  }, [compact, selectedPoint, selectedStopId, stops])
+
   // Initialize Leaflet map once with persistent OSM & Google panes
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return

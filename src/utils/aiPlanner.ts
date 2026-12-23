@@ -292,6 +292,18 @@ export type AiPlanChange =
       place: ExplorePlace
     }
   | {
+      type: 'update_stop'
+      stopId: string
+      title: string
+      patch: Partial<
+        Pick<
+          TravelStop,
+          'title' | 'subtitle' | 'startTime' | 'endTime' | 'durationMinutes' | 'notes' | 'category' | 'status' | 'assignees'
+        >
+      >
+      summary: string
+    }
+  | {
       type: 'move_stop'
       stopId: string
       title: string
@@ -402,15 +414,22 @@ export async function runGroundedAiPlanner(
     id: s.id,
     dayIndex: s.dayIndex,
     startTime: s.startTime,
+    endTime: s.endTime,
+    durationMinutes: s.durationMinutes,
     title: s.title,
     category: s.category,
+    status: s.status,
+    notes: s.notes ? s.notes.slice(0, 120) : undefined,
+    assignees: s.assignees,
     lat: Number(s.lat.toFixed(4)),
     lng: Number(s.lng.toFixed(4)),
   }))
 
   // ── Stage 3: Ask LLM to produce structured grounded action plan ──
   onProgress?.('正在结合真实地点与坐标编排方案…')
-  const stage2Sys = `你是海狸旅行的资深行程规划师。你必须**只使用**提供的真实地点清单（ref 如 "P1"）来新增地点，严禁编造经纬度或不存在的店铺。
+  const stage2Sys = `你是海狸旅行的资深行程规划师「小狸」。
+新增地点时，你必须**只使用**提供的真实地点清单（ref 如 "P1"），严禁编造经纬度或不存在的店铺。
+修改/移动/删除已有日程时，请准确引用 currentTrip.stops 里的 id（0-based 的 dayIndex：第1天为0，第2天为1，想去清单为-1）。
 请严格返回以下 JSON 格式之一：
 
 若新建行程：
@@ -430,12 +449,13 @@ export async function runGroundedAiPlanner(
   }
 }
 
-若调整现有行程：
+若调整现有行程（支持新增/修改/移动/删除）：
 {
   "action": "update_trip",
   "reply": "简明中文说明做了哪些调整（2-4句）",
   "changes": [
     { "type": "add_stop", "placeRef": "P1", "dayIndex": 1, "startTime": "12:00", "durationMinutes": 75, "notes": "推荐理由" },
+    { "type": "update_stop", "stopId": "已有stop的id", "title": "可选新标题", "startTime": "14:00", "endTime": "15:30", "durationMinutes": 90, "notes": "新备注", "assignees": ["名字"] },
     { "type": "move_stop", "stopId": "已有stop的id", "targetDayIndex": 2, "startTime": "15:00" },
     { "type": "remove_stop", "stopId": "已有stop的id" }
   ]
@@ -477,41 +497,93 @@ export async function runGroundedAiPlanner(
       currency?: string
       stops?: {
         placeRef: string
-        dayIndex: number
+        dayIndex: number | string
         startTime?: string
-        durationMinutes?: number
+        durationMinutes?: number | string
         notes?: string
       }[]
     }
     changes?: {
-      type: 'add_stop' | 'move_stop' | 'remove_stop'
+      type: 'add_stop' | 'update_stop' | 'move_stop' | 'remove_stop'
       placeRef?: string
       stopId?: string
-      dayIndex?: number
-      targetDayIndex?: number
+      title?: string
+      subtitle?: string
+      dayIndex?: number | string
+      targetDayIndex?: number | string
       startTime?: string
-      durationMinutes?: number
+      endTime?: string
+      durationMinutes?: number | string
       notes?: string
+      category?: PlaceCategory
+      status?: TravelStop['status']
+      assignees?: string[]
     }[]
   }>(stage2Raw)
 
   if (!parsed) {
     return {
-      reply: stage2Raw || '模型未返回有效方案，请换种说法再试一次。',
+      reply: stage2Raw || '小狸暂未生成有效方案，请换种说法再试一次。',
       action: 'none',
       searchedPlacesCount: verifiedPlaces.length,
     }
+  }
+
+  const resolvePlace = (ref?: string, titleHint?: string): ExplorePlace | undefined => {
+    if (ref) {
+      const direct = placeMap.get(ref.trim()) || placeMap.get(ref.trim().toUpperCase())
+      if (direct) return direct
+    }
+    if (titleHint) {
+      const norm = titleHint.trim().toLowerCase()
+      return verifiedPlaces.find(
+        (p) => p.title.toLowerCase() === norm || p.title.toLowerCase().includes(norm),
+      )
+    }
+    return undefined
+  }
+
+  const resolveStop = (stopId?: string, titleHint?: string): TravelStop | undefined => {
+    if (stopId) {
+      const id = stopId.trim()
+      const exact = activeTrip.stops.find((s) => s.id === id)
+      if (exact) return exact
+    }
+    if (titleHint) {
+      const norm = titleHint.trim().toLowerCase()
+      return (
+        activeTrip.stops.find((s) => s.title.toLowerCase() === norm) ||
+        activeTrip.stops.find((s) => s.title.toLowerCase().includes(norm))
+      )
+    }
+    // Sometimes models accidentally put the stop title inside stopId
+    if (stopId) {
+      const norm = stopId.trim().toLowerCase()
+      return activeTrip.stops.find(
+        (s) => s.title.toLowerCase() === norm || s.title.toLowerCase().includes(norm),
+      )
+    }
+    return undefined
+  }
+
+  const parseDayIdx = (val: number | string | undefined, fallback: number): number => {
+    if (typeof val === 'number' && Number.isFinite(val)) return Math.trunc(val)
+    if (typeof val === 'string' && val.trim() !== '') {
+      const n = Number(val.trim().replace(/^d/i, ''))
+      if (Number.isFinite(n)) return Math.trunc(n)
+    }
+    return fallback
   }
 
   // ── Stage 4: Resolve every placeRef back to real verified Google Places / OSM coords ──
   if (parsed.action === 'create_trip' && parsed.trip) {
     const resolvedStops: TravelStop[] = []
     ;(parsed.trip.stops || []).forEach((s, idx) => {
-      const real = placeMap.get(s.placeRef)
+      const real = resolvePlace(s.placeRef)
       if (!real) return
       resolvedStops.push({
         id: `ai-${Date.now().toString(36)}-${idx}`,
-        dayIndex: Math.max(0, Number(s.dayIndex) || 0),
+        dayIndex: Math.max(0, parseDayIdx(s.dayIndex, 0)),
         order: idx,
         title: real.title,
         subtitle: real.subtitle,
@@ -528,7 +600,7 @@ export async function runGroundedAiPlanner(
     })
     const newTrip: Trip = {
       id: `trip-ai-${Date.now().toString(36)}`,
-      title: parsed.trip.title || 'AI 定制行程',
+      title: parsed.trip.title || '小狸定制行程',
       subtitle: parsed.trip.subtitle || '基于实时地图数据生成的定制路线。',
       region: parsed.trip.region || activeTrip.region,
       startDate: parsed.trip.startDate || activeTrip.startDate,
@@ -551,39 +623,80 @@ export async function runGroundedAiPlanner(
   if (parsed.action === 'update_trip' && Array.isArray(parsed.changes)) {
     const resolvedChanges: AiPlanChange[] = []
     for (const ch of parsed.changes) {
-      if (ch.type === 'add_stop' && ch.placeRef) {
-        const real = placeMap.get(ch.placeRef)
+      if (ch.type === 'add_stop') {
+        const real = resolvePlace(ch.placeRef, ch.title)
         if (!real) continue
         resolvedChanges.push({
           type: 'add_stop',
-          dayIndex: typeof ch.dayIndex === 'number' ? ch.dayIndex : -1,
+          dayIndex: parseDayIdx(ch.dayIndex, -1),
           startTime: ch.startTime || '12:00',
           durationMinutes: Number(ch.durationMinutes) || 75,
           notes: ch.notes,
           place: real,
         })
-      } else if (ch.type === 'move_stop' && ch.stopId) {
-        const existing = activeTrip.stops.find((s) => s.id === ch.stopId)
+      } else if (ch.type === 'update_stop') {
+        const existing = resolveStop(ch.stopId, ch.title)
         if (!existing) continue
+        const patch: Partial<TravelStop> = {}
+        const summaryParts: string[] = []
+        if (ch.startTime && ch.startTime !== existing.startTime) {
+          patch.startTime = ch.startTime
+          summaryParts.push(`时间 ${ch.startTime}`)
+        }
+        if (ch.endTime !== undefined && ch.endTime !== existing.endTime) {
+          patch.endTime = ch.endTime
+          summaryParts.push(`结束 ${ch.endTime}`)
+        }
+        if (ch.durationMinutes !== undefined && Number(ch.durationMinutes) > 0) {
+          patch.durationMinutes = Number(ch.durationMinutes)
+          summaryParts.push(`${patch.durationMinutes}分钟`)
+        }
+        if (ch.notes !== undefined) {
+          patch.notes = ch.notes
+          summaryParts.push('更新备注')
+        }
+        if (ch.title && ch.title !== existing.title) {
+          patch.title = ch.title
+          summaryParts.push(`改名 ${ch.title}`)
+        }
+        if (ch.subtitle !== undefined) patch.subtitle = ch.subtitle
+        if (ch.category) patch.category = ch.category
+        if (ch.status) patch.status = ch.status
+        if (Array.isArray(ch.assignees)) {
+          patch.assignees = ch.assignees
+          summaryParts.push(`负责人 ${ch.assignees.join('·')}`)
+        }
+        if (Object.keys(patch).length === 0) continue
+        resolvedChanges.push({
+          type: 'update_stop',
+          stopId: existing.id,
+          title: existing.title,
+          patch,
+          summary: summaryParts.join(' · ') || '更新详情',
+        })
+      } else if (ch.type === 'move_stop') {
+        const existing = resolveStop(ch.stopId, ch.title)
+        if (!existing) continue
+        const targetRaw = ch.targetDayIndex !== undefined ? ch.targetDayIndex : ch.dayIndex
         resolvedChanges.push({
           type: 'move_stop',
-          stopId: ch.stopId,
+          stopId: existing.id,
           title: existing.title,
-          targetDayIndex: typeof ch.targetDayIndex === 'number' ? ch.targetDayIndex : existing.dayIndex,
+          targetDayIndex: parseDayIdx(targetRaw, existing.dayIndex),
           startTime: ch.startTime,
         })
-      } else if (ch.type === 'remove_stop' && ch.stopId) {
-        const existing = activeTrip.stops.find((s) => s.id === ch.stopId)
+      } else if (ch.type === 'remove_stop') {
+        const existing = resolveStop(ch.stopId, ch.title)
         if (!existing) continue
         resolvedChanges.push({
           type: 'remove_stop',
-          stopId: ch.stopId,
+          stopId: existing.id,
           title: existing.title,
         })
       }
     }
     return {
-      reply: parsed.reply || '已生成行程调整建议，确认后即可应用。',
+      reply: parsed.reply || '小狸已生成行程调整建议，确认后即可应用。',
       action: resolvedChanges.length > 0 ? 'update_trip' : 'none',
       searchedPlacesCount: verifiedPlaces.length,
       changes: resolvedChanges,

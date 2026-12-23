@@ -311,6 +311,17 @@ export function AiAssistantDrawer({
                                 </span>
                               </>
                             )}
+                            {ch.type === 'update_stop' && (
+                              <>
+                                <Check size={13} style={{ color: 'var(--accent-terracotta)', flexShrink: 0 }} />
+                                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  修改 {ch.title}
+                                </span>
+                                <span style={{ fontSize: 11, color: 'var(--ink-muted)', flexShrink: 0 }}>
+                                  {ch.summary}
+                                </span>
+                              </>
+                            )}
                             {ch.type === 'move_stop' && (
                               <>
                                 <ArrowRight size={13} style={{ color: 'var(--accent-terracotta)', flexShrink: 0 }} />
@@ -324,7 +335,7 @@ export function AiAssistantDrawer({
                             )}
                             {ch.type === 'remove_stop' && (
                               <>
-                                <Trash2 size={13} style={{ color: '#a32e22', flexShrink: 0 }} />
+                                <Trash2 size={13} style={{ color: 'var(--color-danger, #a32e22)', flexShrink: 0 }} />
                                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                   移除 {ch.title}
                                 </span>

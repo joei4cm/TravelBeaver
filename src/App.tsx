@@ -736,6 +736,15 @@ export default function App() {
                     source: 'google_maps',
                   }
                   stops.push(newStop)
+                } else if (ch.type === 'update_stop') {
+                  stops = stops.map((s) =>
+                    s.id === ch.stopId
+                      ? {
+                          ...s,
+                          ...ch.patch,
+                        }
+                      : s,
+                  )
                 } else if (ch.type === 'move_stop') {
                   stops = stops.map((s) =>
                     s.id === ch.stopId
