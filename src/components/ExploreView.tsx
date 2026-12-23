@@ -73,12 +73,24 @@ export function ExploreView({
   onNotify,
 }: ExploreViewProps) {
   const [subTab, setSubTab] = useState<'discover' | 'route'>('discover')
-  const [targetDay, setTargetDay] = useState(-1) // default Draft / 待排期
+  const [targetDay, setTargetDay] = useState(-1) // default 想去清单
   const [places, setPlaces] = useState<ExplorePlace[]>([])
   const [loading, setLoading] = useState(false)
   const [keyword, setKeyword] = useState('')
+  const [searchRegion, setSearchRegion] = useState(trip.region || '')
   const [dataSourceLabel, setDataSourceLabel] = useState('')
-  const [focusPoint, setFocusPoint] = useState<{ lat: number; lng: number; label?: string } | null>(null)
+  const [focusPoint, setFocusPoint] = useState<{
+    lat: number
+    lng: number
+    label?: string
+    zoom?: number
+    bounds?: [[number, number], [number, number]]
+  } | null>(null)
+
+  // Keep default search region synced when user switches trips
+  useEffect(() => {
+    setSearchRegion(trip.region || '')
+  }, [trip.id, trip.region])
 
   // Route Finder state
   const scheduledStops = useMemo(() => trip.stops.filter((s) => s.dayIndex >= 0), [trip.stops])
@@ -90,7 +102,7 @@ export function ExploreView({
 
   const hasGoogleKey = Boolean(loadGoogleMapsApiKey())
 
-  const center = useMemo(() => {
+  const tripCenter = useMemo(() => {
     if (!scheduledStops.length) return { lat: 35.004, lng: 135.768 }
     const avgLat = scheduledStops.reduce((s, x) => s + x.lat, 0) / scheduledStops.length
     const avgLng = scheduledStops.reduce((s, x) => s + x.lng, 0) / scheduledStops.length
@@ -120,42 +132,98 @@ export function ExploreView({
     }
   }, [subTab, previewStops])
 
+  function focusOnPlaces(list: ExplorePlace[]) {
+    if (!list.length) return
+    if (list.length === 1) {
+      setFocusPoint({ lat: list[0].lat, lng: list[0].lng, label: list[0].title, zoom: 13 })
+      return
+    }
+    const lats = list.map((p) => p.lat)
+    const lngs = list.map((p) => p.lng)
+    const bounds: [[number, number], [number, number]] = [
+      [Math.min(...lats), Math.min(...lngs)],
+      [Math.max(...lats), Math.max(...lngs)],
+    ]
+    setFocusPoint({
+      lat: (bounds[0][0] + bounds[1][0]) / 2,
+      lng: (bounds[0][1] + bounds[1][1]) / 2,
+      bounds,
+    })
+  }
+
   async function runLiveSearch(queryText: string, catHint: PlaceCategory | 'all' = 'all') {
     const q = queryText.trim()
-    if (!q) return
-    setLoading(true)
-    setKeyword(q)
+    const region = searchRegion.trim()
+    if (!q && !region) return
 
+    setLoading(true)
+    if (q) setKeyword(q)
+
+    // 1. Resolve real region coordinates when a region is explicitly chosen (NOT hardcoded Kyoto!)
+    let regionGeo: {
+      lat: number
+      lng: number
+      bounds?: [[number, number], [number, number]]
+    } | null = null
+
+    if (region) {
+      if (region === trip.region && scheduledStops.length > 0) {
+        regionGeo = { lat: tripCenter.lat, lng: tripCenter.lng }
+      } else {
+        const geoHits = await searchGeocodeNominatim(region)
+        if (geoHits.length > 0) {
+          regionGeo = {
+            lat: geoHits[0].lat,
+            lng: geoHits[0].lng,
+            bounds: geoHits[0].bounds,
+          }
+          setFocusPoint({
+            lat: geoHits[0].lat,
+            lng: geoHits[0].lng,
+            label: geoHits[0].title,
+            bounds: geoHits[0].bounds,
+          })
+        }
+      }
+    }
+
+    // Build combined query: avoid double-prefixing if the keyword already contains the region
+    const combinedQuery =
+      region && q && !q.includes(region) ? `${region} ${q}` : q || region
+
+    // 2. Live Google Places API (New) — NO Kyoto bias when region is empty!
     const gKey = loadGoogleMapsApiKey()
     if (gKey) {
       const gPlaces = await searchGooglePlacesLive(
-        `${trip.region} ${q}`.trim(),
-        center.lat,
-        center.lng,
+        combinedQuery,
+        regionGeo?.lat,
+        regionGeo?.lng,
         gKey,
+        regionGeo ? 35000 : 0,
       )
       if (gPlaces.length > 0) {
         setPlaces(gPlaces)
-        setDataSourceLabel(`Google Places API 实时结果 (${gPlaces.length})`)
-        setFocusPoint({ lat: gPlaces[0].lat, lng: gPlaces[0].lng, label: gPlaces[0].title })
+        setDataSourceLabel(`Google Places 实时 · ${gPlaces.length} 处`)
+        focusOnPlaces(gPlaces)
         setLoading(false)
         return
       }
     }
 
-    // Fallback: live OpenStreetMap Overpass for categories or Nominatim for keyword
-    if (catHint !== 'all') {
-      const found = await searchNearbyPlacesOverpass(center.lat, center.lng, catHint, 5500)
+    // 3. Fallback: live OpenStreetMap Overpass around the RESOLVED region center
+    if (catHint !== 'all' && regionGeo) {
+      const found = await searchNearbyPlacesOverpass(regionGeo.lat, regionGeo.lng, catHint, 8000)
       if (found.length > 0) {
         setPlaces(found)
-        setDataSourceLabel(`OpenStreetMap 实时检索 (${found.length})`)
-        setFocusPoint({ lat: found[0].lat, lng: found[0].lng, label: found[0].title })
+        setDataSourceLabel(`OpenStreetMap 实时 · ${found.length} 处`)
+        focusOnPlaces(found)
         setLoading(false)
         return
       }
     }
 
-    const hits = await searchGeocodeNominatim(`${trip.region} ${q}`.trim())
+    // 4. Fallback: live Nominatim global search (never forces trip.region when empty!)
+    const hits = await searchGeocodeNominatim(combinedQuery)
     setLoading(false)
     if (hits.length > 0) {
       const mapped: ExplorePlace[] = hits.map((h, i) => ({
@@ -166,18 +234,20 @@ export function ExploreView({
         lat: h.lat,
         lng: h.lng,
         address: h.subtitle,
-        distanceKm: Math.round(haversineKm(center.lat, center.lng, h.lat, h.lng) * 10) / 10,
+        distanceKm: regionGeo
+          ? Math.round(haversineKm(regionGeo.lat, regionGeo.lng, h.lat, h.lng) * 10) / 10
+          : undefined,
         audiences: ['solo', 'couple'],
         notes: h.subtitle || '来自实时地图检索',
         source: 'osm_live',
       }))
       setPlaces(mapped)
-      setDataSourceLabel(`OpenStreetMap 实时检索 (${mapped.length})`)
-      setFocusPoint({ lat: mapped[0].lat, lng: mapped[0].lng, label: mapped[0].title })
+      setDataSourceLabel(`OpenStreetMap 实时 · ${mapped.length} 处`)
+      focusOnPlaces(mapped)
     } else {
       setPlaces([])
       setDataSourceLabel('')
-      onNotify('未检索到匹配地点，请换个关键词试试', 'info')
+      onNotify('未检索到匹配地点，试试清空地区直接搜关键词', 'info')
     }
   }
 
@@ -223,14 +293,57 @@ export function ExploreView({
 
         {subTab === 'discover' ? (
           <>
+            {/* Explicit Region Picker: search in current trip region, any city/region (e.g. 北海道), or clear for global search */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+                <MapPin
+                  size={14}
+                  style={{
+                    position: 'absolute',
+                    left: 10,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: searchRegion.trim() ? 'var(--accent-terracotta)' : 'var(--ink-muted)',
+                  }}
+                />
+                <input
+                  className="input"
+                  style={{ paddingLeft: 30, height: 34, fontSize: 12.5 }}
+                  value={searchRegion}
+                  onChange={(e) => setSearchRegion(e.target.value)}
+                  placeholder="地区范围（留空则全球搜索，如：北海道）"
+                  aria-label="搜索地区"
+                />
+              </div>
+              {searchRegion.trim() ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ height: 34, padding: '0 8px', fontSize: 12, flexShrink: 0 }}
+                  onClick={() => setSearchRegion('')}
+                >
+                  不限地区
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ height: 34, padding: '0 8px', fontSize: 12, flexShrink: 0 }}
+                  onClick={() => setSearchRegion(trip.region || '')}
+                >
+                  回到{trip.region || '当前行程'}
+                </button>
+              )}
+            </div>
+
             <form
               onSubmit={(e) => {
                 e.preventDefault()
                 runLiveSearch(keyword, 'all')
               }}
-              style={{ display: 'flex', gap: 8, marginTop: 4 }}
+              style={{ display: 'flex', gap: 8 }}
             >
-              <div style={{ position: 'relative', flex: 1 }}>
+              <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
                 <Search
                   size={15}
                   style={{
@@ -246,11 +359,15 @@ export function ExploreView({
                   style={{ paddingLeft: 34 }}
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder={`在「${trip.region}」附近实时搜索美食、博物馆、景点…`}
+                  placeholder={
+                    searchRegion.trim()
+                      ? `在「${searchRegion.trim()}」搜索美食、景点、咖啡…`
+                      : '直接搜任意地点或美食，如：北海道美食、札幌拉面…'
+                  }
                 />
               </div>
-              <button className="btn btn-primary btn-sm" type="submit" disabled={loading} style={{ height: 38 }}>
-                {loading ? '检索中…' : '搜索'}
+              <button className="btn btn-primary btn-sm" type="submit" disabled={loading} style={{ height: 38, flexShrink: 0 }}>
+                {loading ? '搜索中…' : '搜索'}
               </button>
             </form>
 
@@ -268,22 +385,20 @@ export function ExploreView({
               ))}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--ink-muted)' }}>
-              <span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--ink-muted)', gap: 8 }}>
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {dataSourceLabel ||
-                  (hasGoogleKey
-                    ? 'Google Places 实时检索'
-                    : 'OSM 实时检索（可在设置配 Google Key）')}
+                  (hasGoogleKey ? 'Google Places 实时搜索' : 'OpenStreetMap 实时搜索')}
               </span>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 添加到
                 <select
                   className="select"
-                  style={{ width: 152, padding: '4px 8px', fontSize: 12 }}
+                  style={{ width: 136, padding: '4px 8px', fontSize: 12 }}
                   value={targetDay}
                   onChange={(e) => setTargetDay(Number(e.target.value))}
                 >
-                  <option value={-1}>待排期 (Draft)</option>
+                  <option value={-1}>想去清单</option>
                   {Array.from({ length: trip.days }).map((_, d) => (
                     <option key={d} value={d}>
                       Day {d + 1} · {addDays(trip.startDate, d)}
@@ -297,28 +412,44 @@ export function ExploreView({
               <div className="empty-state" style={{ marginTop: 8 }}>
                 <Compass size={26} style={{ color: 'var(--accent-terracotta)' }} />
                 <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: 17, fontWeight: 500 }}>
-                  探索「{trip.region}」周边好去处
+                  {searchRegion.trim()
+                    ? `探索「${searchRegion.trim()}」好去处`
+                    : '探索全球任意好去处'}
                 </h3>
                 <p style={{ fontSize: 12.5, color: 'var(--ink-muted)', maxWidth: 320 }}>
-                  输入关键词或点击上方分类，即可在地图上浏览并一键加入行程。
+                  切换上方地区即可搜不同城市；实时结果会同步标在地图上，点击即可加入想去清单。
                 </p>
               </div>
             ) : (
               <div className="stop-list" style={{ maxHeight: 540, overflowY: 'auto', paddingRight: 4 }}>
-                {places.map((place) => (
+                {places.map((place, idx) => (
                   <article
                     key={place.id}
                     className="stop-card"
-                    onClick={() => setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title })}
+                    onClick={() => setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title, zoom: 15 })}
                   >
                     <div className="stop-body">
                       <div className="stop-top">
                         <div>
                           <div className="stop-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <span>{place.title}</span>
-                            <span className="badge status-done" style={{ fontSize: 10 }}>
-                              实时
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                width: 18,
+                                height: 18,
+                                borderRadius: '50%',
+                                background: CATEGORY_META[place.category].color,
+                                color: '#FFFDF9',
+                                fontSize: 10,
+                                fontWeight: 600,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {idx + 1}
                             </span>
+                            <span>{place.title}</span>
                           </div>
                           {place.address && (
                             <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 2 }}>
@@ -339,7 +470,7 @@ export function ExploreView({
                         )}
                         {place.distanceKm !== undefined && (
                           <span className="tabular-nums" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                            <MapPin size={12} /> 距行程中心 {place.distanceKm} km
+                            <MapPin size={12} /> 距搜索中心 {place.distanceKm} km
                           </span>
                         )}
                       </div>
@@ -354,7 +485,7 @@ export function ExploreView({
                             onClick={() => onAddPlaceToTrip(place, targetDay)}
                           >
                             <Plus size={13} />{' '}
-                            {targetDay < 0 ? '加入待排期' : `加入 Day ${targetDay + 1}`}
+                            {targetDay < 0 ? '加入想去清单' : `加入 Day ${targetDay + 1}`}
                           </button>
                           <button
                             className="btn btn-secondary btn-sm"
@@ -397,7 +528,7 @@ export function ExploreView({
                 >
                   {trip.stops.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.dayIndex < 0 ? '待排期' : `Day ${s.dayIndex + 1}`} · {s.title}
+                      {s.dayIndex < 0 ? '想去清单' : `Day ${s.dayIndex + 1}`} · {s.title}
                     </option>
                   ))}
                 </select>
@@ -510,6 +641,7 @@ export function ExploreView({
 
         <MapView
           stops={subTab === 'route' && previewStops.length === 2 ? previewStops : scheduledStops}
+          previewPlaces={subTab === 'discover' ? places : []}
           activeDay={subTab === 'route' ? 0 : 'all'}
           selectedStopId={null}
           focusPoint={focusPoint}

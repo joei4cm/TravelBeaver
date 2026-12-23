@@ -43,12 +43,27 @@ function guessAudiencesFromTypes(types: string[] = [], rating?: number): Audienc
  */
 export async function searchGooglePlacesLive(
   query: string,
-  centerLat: number,
-  centerLng: number,
+  centerLat?: number,
+  centerLng?: number,
   apiKey?: string,
+  biasRadius = 35000,
 ): Promise<ExplorePlace[]> {
   const key = apiKey || loadGoogleMapsApiKey()
   if (!key) return []
+
+  const bodyPayload: Record<string, unknown> = {
+    textQuery: query,
+    languageCode: 'zh-CN',
+    maxResultCount: 15,
+  }
+  if (typeof centerLat === 'number' && typeof centerLng === 'number' && biasRadius > 0) {
+    bodyPayload.locationBias = {
+      circle: {
+        center: { latitude: centerLat, longitude: centerLng },
+        radius: biasRadius,
+      },
+    }
+  }
 
   try {
     const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
@@ -59,17 +74,7 @@ export async function searchGooglePlacesLive(
         'X-Goog-FieldMask':
           'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.types,places.editorialSummary,places.googleMapsUri',
       },
-      body: JSON.stringify({
-        textQuery: query,
-        languageCode: 'zh-CN',
-        maxResultCount: 12,
-        locationBias: {
-          circle: {
-            center: { latitude: centerLat, longitude: centerLng },
-            radius: 15000,
-          },
-        },
-      }),
+      body: JSON.stringify(bodyPayload),
     })
     if (!res.ok) return []
     const data = await res.json()
@@ -88,9 +93,11 @@ export async function searchGooglePlacesLive(
         }) => {
           const cat = mapGoogleTypesToCategory(p.types)
           const dist =
-            Math.round(
-              haversineKm(centerLat, centerLng, p.location.latitude, p.location.longitude) * 10,
-            ) / 10
+            typeof centerLat === 'number' && typeof centerLng === 'number'
+              ? Math.round(
+                  haversineKm(centerLat, centerLng, p.location.latitude, p.location.longitude) * 10,
+                ) / 10
+              : undefined
           return {
             id: `gplace-${p.id}`,
             title: p.displayName?.text || 'Google 推荐地点',

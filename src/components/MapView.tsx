@@ -25,6 +25,7 @@ import {
 
 interface MapViewProps {
   stops: TravelStop[]
+  previewPlaces?: ExplorePlace[]
   activeDay: number | 'all'
   selectedStopId: string | null
   focusPoint?: {
@@ -92,6 +93,7 @@ async function reverseGeocode(lat: number, lng: number): Promise<{ title: string
 
 export function MapView({
   stops,
+  previewPlaces = [],
   activeDay,
   selectedStopId,
   focusPoint = null,
@@ -277,6 +279,24 @@ export function MapView({
     if (!group || compact) return
     group.clearLayers()
 
+    // Live Explore search result pins — tapping opens the quick-add action card
+    previewPlaces.forEach((p, idx) => {
+      const catColor = CATEGORY_META[p.category]?.color || '#C2593F'
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="tb-marker" style="background:${catColor};width:26px;height:26px;font-size:11px;border:2px solid #FFFDF9;"><span>${idx + 1}</span></div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 25],
+      })
+      const marker = L.marker([p.lat, p.lng], { icon }).addTo(group)
+      marker.bindTooltip(p.title, { direction: 'top', offset: [0, -24] })
+      marker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e)
+        setContextMenu(null)
+        setSelectedPoint({ lat: p.lat, lng: p.lng, label: p.title, address: p.address })
+      })
+    })
+
     if (selectedPoint) {
       const icon = L.divIcon({
         className: '',
@@ -358,7 +378,7 @@ export function MapView({
     } else {
       setCustomRoute(null)
     }
-  }, [selectedPoint, originPt, destPt, travelMode, compact])
+  }, [previewPlaces, selectedPoint, originPt, destPt, travelMode, compact])
 
   // Draw itinerary markers + fetch real road-following routes per day
   useEffect(() => {
@@ -526,52 +546,69 @@ export function MapView({
     <div ref={wrapperRef} style={{ position: 'relative', flex: 1, width: '100%', height: '100%' }}>
       <div ref={containerRef} className="map-container" />
 
-      {/* Left-click quick action card */}
+      {/* Tap / click quick action card — works identically on touchscreens and desktop */}
       {!compact && selectedPoint && (
         <div
           style={{
             position: 'absolute',
-            bottom: 58,
-            left: 14,
-            zIndex: 520,
-            maxWidth: 320,
-            padding: '10px 12px',
+            bottom: 56,
+            left: 12,
+            right: 12,
+            zIndex: 550,
+            maxWidth: 340,
+            padding: '11px 13px',
             borderRadius: 'var(--radius-md)',
-            background: 'rgba(255, 253, 249, 0.96)',
+            background: 'rgba(255, 253, 249, 0.98)',
             backdropFilter: 'blur(12px)',
             border: '1px solid var(--border-default)',
-            boxShadow: 'var(--shadow-md)',
+            boxShadow: 'var(--shadow-lg)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 8,
+            gap: 9,
           }}
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>{selectedPoint.label}</div>
-              <div style={{ fontSize: 11, color: 'var(--ink-muted)' }} className="tabular-nums">
-                {selectedPoint.lat.toFixed(5)}, {selectedPoint.lng.toFixed(5)}
-              </div>
+              <div style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.35 }}>{selectedPoint.label}</div>
+              {selectedPoint.address ? (
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: 'var(--ink-muted)',
+                    marginTop: 2,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {selectedPoint.address}
+                </div>
+              ) : (
+                <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 2 }} className="tabular-nums">
+                  {selectedPoint.lat.toFixed(5)}, {selectedPoint.lng.toFixed(5)}
+                </div>
+              )}
             </div>
             <button
               className="icon-btn"
-              style={{ width: 22, height: 22 }}
+              style={{ width: 26, height: 26, flexShrink: 0 }}
               onClick={() => setSelectedPoint(null)}
+              aria-label="关闭"
             >
-              <X size={13} />
+              <X size={14} />
             </button>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
             <button
               className="btn btn-primary btn-sm"
-              style={{ height: 27, fontSize: 11.5 }}
+              style={{ height: 32, fontSize: 12, padding: '0 12px' }}
               onClick={() => handleAddPoint(selectedPoint.lat, selectedPoint.lng, selectedPoint.label, selectedPoint.address)}
             >
-              <MapPinPlus size={12.5} /> 添加到行程
+              <MapPinPlus size={13} /> 加入想去清单
             </button>
             <button
               className="btn btn-secondary btn-sm"
-              style={{ height: 27, fontSize: 11.5 }}
+              style={{ height: 32, fontSize: 12, padding: '0 10px' }}
               onClick={() => {
                 setOriginPt(selectedPoint)
                 setSelectedPoint(null)
@@ -581,7 +618,7 @@ export function MapView({
             </button>
             <button
               className="btn btn-secondary btn-sm"
-              style={{ height: 27, fontSize: 11.5 }}
+              style={{ height: 32, fontSize: 12, padding: '0 10px' }}
               onClick={() => {
                 setDestPt(selectedPoint)
                 setSelectedPoint(null)
@@ -617,8 +654,8 @@ export function MapView({
             {originPt && destPt && customRoute
               ? `临时路线 · ${customRoute.distanceKm} km · ${formatRouteDuration(customRoute.durationMin)}`
               : originPt
-                ? '已设起点，右键再选终点'
-                : '已设终点，右键再选起点'}
+                ? '已设起点，点击地图再选终点'
+                : '已设终点，点击地图再选起点'}
           </span>
           {originPt && destPt && (
             <a

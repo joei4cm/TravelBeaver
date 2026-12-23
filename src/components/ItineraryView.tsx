@@ -348,7 +348,7 @@ export function ItineraryView({
                     }}
                   >
                     {isDraft
-                      ? '暂无待排期地点。右键地图添加的地点可先放这里，再拖入具体日期。'
+                      ? '暂无收集地点。点击地图任意位置或点「+」即可先放这里，再拖入具体日期。'
                       : '这一天暂无安排，可将下方卡片直接拖至上方日期标签。'}
                   </div>
                 ) : (
@@ -598,10 +598,10 @@ export function ItineraryView({
           }
           placeholder={
             lang === 'en'
-              ? 'Search, Enter to jump, right-click add…'
+              ? 'Search area or place, tap map to add…'
               : lang === 'ja'
-                ? '検索・Enter移動・右クリック追加…'
-                : '搜索地点回车跳转，右键直接添加…'
+                ? 'エリアや場所を検索、地図をタップして追加…'
+                : '搜索区域或地点，点击地图任意位置添加…'
           }
           onJumpToPlace={(target) => setFocusPoint({ ...target })}
           onPickPlace={(place) => onQuickAddPlace(place, currentDayForAdd)}

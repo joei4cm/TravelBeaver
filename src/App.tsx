@@ -523,7 +523,7 @@ export default function App() {
               handleSaveStop(newStop)
               notify(
                 targetDay < 0
-                  ? `已快速加入待排期「${place.title}」`
+                  ? `已快速加入想去清单「${place.title}」`
                   : `已快速加入 Day ${targetDay + 1}「${place.title}」`,
                 'success',
               )
@@ -542,7 +542,7 @@ export default function App() {
                 ),
               }))
               notify(
-                newDayIdx < 0 ? '已移至「待排期」' : `已移动至 Day ${newDayIdx + 1}`,
+                newDayIdx < 0 ? '已移至「想去清单」' : `已移动至 Day ${newDayIdx + 1}`,
                 'success',
               )
             }}
@@ -585,7 +585,7 @@ export default function App() {
               handleSaveStop(newStop)
               notify(
                 dayIdx < 0
-                  ? `已加入待排期「${place.title}」`
+                  ? `已加入想去清单「${place.title}」`
                   : `已将「${place.title}」加入 Day ${dayIdx + 1}`,
                 'success',
               )
