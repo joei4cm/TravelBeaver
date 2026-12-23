@@ -2,11 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Calendar, CheckCircle2, MapPin, Users } from 'lucide-react'
 import { AiAssistantDrawer } from './components/AiAssistantDrawer'
 import { AuthModal } from './components/AuthModal'
-import { ExploreView } from './components/ExploreView'
 import { Header } from './components/Header'
 import { HighlightReelView } from './components/HighlightReelView'
-import { ItineraryView } from './components/ItineraryView'
 import { MapsImportModal } from './components/MapsImportModal'
+import { MapWorkspace } from './components/MapWorkspace'
 import { NewTripModal } from './components/NewTripModal'
 import { PhotosView } from './components/PhotosView'
 import { ScheduleView } from './components/ScheduleView'
@@ -434,9 +433,9 @@ export default function App() {
         onSignOut={handleSignOut}
       />
 
-      <main className="main-area">
-        {/* Contextual editorial trip header strip (hidden on Highlight magazine view) */}
-        {activeView !== 'highlight' && (
+      <main className={`main-area ${activeView === 'itinerary' || activeView === 'explore' ? 'map-mode' : ''}`}>
+        {/* Contextual editorial trip header strip (hidden on full-map workspace and Highlight magazine view) */}
+        {activeView !== 'highlight' && activeView !== 'itinerary' && activeView !== 'explore' && (
           <section className="trip-strip">
             <div className="trip-strip-lead">
               <img
@@ -504,14 +503,16 @@ export default function App() {
           </section>
         )}
 
-        {activeView === 'itinerary' && (
-          <ItineraryView
+        {(activeView === 'itinerary' || activeView === 'explore') && (
+          <MapWorkspace
             lang={lang}
+            panelMode={activeView === 'explore' ? 'explore' : 'itinerary'}
             trip={activeTrip}
             activeDay={activeDay}
             selectedStopId={selectedStopId}
             mapEngine={mapEngine}
             travelMode={travelMode}
+            onChangePanelMode={(mode) => setActiveView(mode)}
             onChangeMapEngine={setMapEngine}
             onChangeTravelMode={setTravelMode}
             onChangeDay={setActiveDay}
@@ -527,19 +528,18 @@ export default function App() {
               setDefaultStopDay(dayIdx)
               setStopModalOpen(true)
             }}
-            onQuickAddPlace={(place, dayIdx) => {
-              const targetDay = dayIdx
+            onQuickAddPlace={(place: ExplorePlace, dayIdx: number) => {
               const nextOrder = activeTrip.stops.filter((s) =>
-                targetDay < 0 ? s.dayIndex < 0 : s.dayIndex === targetDay,
+                dayIdx < 0 ? s.dayIndex < 0 : s.dayIndex === dayIdx,
               ).length
               const newStop: TravelStop = {
                 id: `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-                dayIndex: targetDay,
+                dayIndex: dayIdx,
                 order: nextOrder,
                 title: place.title,
                 subtitle: place.subtitle,
                 category: place.category,
-                status: targetDay < 0 ? 'draft' : 'planned',
+                status: dayIdx < 0 ? 'draft' : 'planned',
                 lat: place.lat,
                 lng: place.lng,
                 address: place.address,
@@ -554,9 +554,9 @@ export default function App() {
               }
               handleSaveStop(newStop)
               notify(
-                targetDay < 0
-                  ? `已快速加入想去清单「${place.title}」`
-                  : `已快速加入 Day ${targetDay + 1}「${place.title}」`,
+                dayIdx < 0
+                  ? `已加入想去清单「${place.title}」`
+                  : `已加入 Day ${dayIdx + 1}「${place.title}」`,
                 'success',
               )
             }}
@@ -580,48 +580,6 @@ export default function App() {
             }}
             onReorderStops={handleReorderStops}
             onOpenImport={() => setImportOpen(true)}
-          />
-        )}
-
-        {activeView === 'explore' && (
-          <ExploreView
-            trip={activeTrip}
-            mapEngine={mapEngine}
-            travelMode={travelMode}
-            onChangeMapEngine={setMapEngine}
-            onChangeTravelMode={setTravelMode}
-            onAddPlaceToTrip={(place: ExplorePlace, dayIdx: number) => {
-              const existingCount = activeTrip.stops.filter((s) =>
-                dayIdx < 0 ? s.dayIndex < 0 : s.dayIndex === dayIdx,
-              ).length
-              const newStop: TravelStop = {
-                id: `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-                dayIndex: dayIdx,
-                order: existingCount,
-                title: place.title,
-                subtitle: place.subtitle,
-                category: place.category,
-                status: dayIdx < 0 ? 'draft' : 'planned',
-                lat: place.lat,
-                lng: place.lng,
-                address: place.address,
-                startTime: `${String(Math.min(20, 9 + existingCount * 2)).padStart(2, '0')}:00`,
-                durationMinutes:
-                  place.category === 'food' ? 75 : place.category === 'cafe' ? 60 : 90,
-                cost: 0,
-                currency: activeTrip.currency,
-                notes: place.notes,
-                googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`,
-                source: 'manual',
-              }
-              handleSaveStop(newStop)
-              notify(
-                dayIdx < 0
-                  ? `已加入想去清单「${place.title}」`
-                  : `已将「${place.title}」加入 Day ${dayIdx + 1}`,
-                'success',
-              )
-            }}
             onNotify={notify}
           />
         )}
