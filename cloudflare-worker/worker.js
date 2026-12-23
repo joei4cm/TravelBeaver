@@ -110,6 +110,132 @@ async function decryptBytes(cipherBuffer, ivB64, secret) {
   return new Uint8Array(plain)
 }
 
+// ─── OpenCode-aligned GitHub Copilot & models.dev Helpers ──────────
+const COPILOT_CLIENT_ID = 'Ov23li8tweQw6odWQebz'
+const COPILOT_HEADERS = {
+  'Editor-Version': 'TravelBeaver/1.0',
+  'Editor-Plugin-Version': 'copilot-chat/0.26.7',
+  'Copilot-Integration-Id': 'vscode-chat',
+  'User-Agent': 'GitHubCopilotChat/0.26.7',
+  'Openai-Intent': 'conversation-panel',
+  'X-Initiator': 'user',
+}
+
+const copilotSessionCache = new Map() // githubToken -> { token, apiBase, expiresAt }
+let modelsCatalogCache = { data: null, expiresAt: 0 }
+
+const FEATURED_PROVIDER_IDS = [
+  'github-copilot',
+  'openai',
+  'anthropic',
+  'google',
+  'deepseek',
+  'openrouter',
+  'moonshotai',
+  'alibaba',
+  'zhipuai',
+  'siliconflow',
+  'xai',
+  'groq',
+  'mistral',
+]
+
+const FALLBACK_API_URLS = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+  google: 'https://generativelanguage.googleapis.com/v1beta/openai',
+  'github-copilot': 'https://api.githubcopilot.com',
+}
+
+async function exchangeCopilotSessionToken(githubToken) {
+  const nowSec = Math.floor(Date.now() / 1000)
+  const cached = copilotSessionCache.get(githubToken)
+  if (cached && cached.expiresAt - 120 > nowSec) {
+    return cached
+  }
+  const res = await fetch('https://api.github.com/copilot_internal/v2/token', {
+    headers: {
+      Authorization: `token ${githubToken}`,
+      Accept: 'application/json',
+      'User-Agent': 'GitHubCopilotChat/0.26.7',
+      'Editor-Version': 'TravelBeaver/1.0',
+      'Editor-Plugin-Version': 'copilot-chat/0.26.7',
+    },
+  })
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '')
+    throw new Error(`Copilot 授权令牌换取失败 (${res.status})：${errText.slice(0, 120)}`)
+  }
+  const data = await res.json()
+  if (!data?.token) throw new Error('该 GitHub 账号暂未开通 Copilot 对话权限')
+  const entry = {
+    token: data.token,
+    apiBase: (data.endpoints?.api || 'https://api.githubcopilot.com').replace(/\/+$/, ''),
+    expiresAt: Number(data.expires_at) || nowSec + 1500,
+  }
+  copilotSessionCache.set(githubToken, entry)
+  return entry
+}
+
+async function fetchSlimModelsCatalog() {
+  if (modelsCatalogCache.data && Date.now() < modelsCatalogCache.expiresAt) {
+    return modelsCatalogCache.data
+  }
+  const res = await fetch('https://models.dev/api.json', {
+    headers: { Accept: 'application/json', 'User-Agent': 'TravelBeaver/1.0' },
+  })
+  if (!res.ok) {
+    throw new Error(`拉取 models.dev 目录失败 (${res.status})`)
+  }
+  const raw = await res.json()
+  const providers = []
+  for (const [id, p] of Object.entries(raw || {})) {
+    if (!p || typeof p !== 'object') continue
+    const api = p.api || FALLBACK_API_URLS[id] || ''
+    const npm = p.npm || '@ai-sdk/openai-compatible'
+    const modelsObj = p.models && typeof p.models === 'object' ? p.models : {}
+    const models = Object.values(modelsObj)
+      .filter((m) => m && m.id && m.status !== 'deprecated')
+      .map((m) => ({
+        id: m.id,
+        name: m.name || m.id,
+        reasoning: Boolean(m.reasoning),
+        toolCall: Boolean(m.tool_call),
+        structuredOutput: Boolean(m.structured_output),
+        contextLimit: m.limit?.context || 0,
+        costInput: typeof m.cost?.input === 'number' ? m.cost.input : null,
+        costOutput: typeof m.cost?.output === 'number' ? m.cost.output : null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    if (!models.length) continue
+    providers.push({
+      id,
+      name: p.name || id,
+      api,
+      npm,
+      env: Array.isArray(p.env) ? p.env : [],
+      authMode: id === 'github-copilot' ? 'copilot_device' : 'api_key',
+      featured: FEATURED_PROVIDER_IDS.includes(id),
+      models,
+    })
+  }
+  providers.sort((a, b) => {
+    const ai = FEATURED_PROVIDER_IDS.indexOf(a.id)
+    const bi = FEATURED_PROVIDER_IDS.indexOf(b.id)
+    if (ai !== -1 && bi !== -1) return ai - bi
+    if (ai !== -1) return -1
+    if (bi !== -1) return 1
+    return a.name.localeCompare(b.name)
+  })
+  const result = {
+    updatedAt: new Date().toISOString(),
+    source: 'https://models.dev/api.json',
+    providers,
+  }
+  modelsCatalogCache = { data: result, expiresAt: Date.now() + 60 * 60 * 1000 }
+  return result
+}
+
 async function signToken(payload, secret) {
   const enc = new TextEncoder()
   const key = await crypto.subtle.importKey(
@@ -379,8 +505,145 @@ export default {
       )
     }
 
+    // ─── models.dev Live Catalog (GET /api/ai/catalog) ──────────────
+    if (url.pathname === '/api/ai/catalog' && request.method === 'GET') {
+      if (!currentUser) {
+        return jsonResponse({ error: '请先登录' }, allowedOrigin, 401)
+      }
+      try {
+        const catalog = await fetchSlimModelsCatalog()
+        return jsonResponse(catalog, allowedOrigin)
+      } catch (err) {
+        return jsonResponse({ error: err?.message || '无法拉取 models.dev 目录' }, allowedOrigin, 502)
+      }
+    }
+
+    // ─── GitHub Copilot OAuth Device Flow (OpenCode-aligned) ────────
+    if (url.pathname === '/api/ai/copilot/device/start' && request.method === 'POST') {
+      if (!currentUser) {
+        return jsonResponse({ error: '请先登录' }, allowedOrigin, 401)
+      }
+      try {
+        const ghRes = await fetch('https://github.com/login/device/code', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: new URLSearchParams({
+            client_id: COPILOT_CLIENT_ID,
+            scope: 'read:user',
+          }).toString(),
+        })
+        const data = await ghRes.json()
+        if (!ghRes.ok || !data?.device_code) {
+          return jsonResponse({ error: data?.error_description || '启动 GitHub 设备授权失败' }, allowedOrigin, 502)
+        }
+        return jsonResponse(
+          {
+            deviceCode: data.device_code,
+            userCode: data.user_code,
+            verificationUri: data.verification_uri || 'https://github.com/login/device',
+            expiresIn: data.expires_in || 900,
+            interval: data.interval || 5,
+          },
+          allowedOrigin,
+        )
+      } catch (err) {
+        return jsonResponse({ error: err?.message || '网络异常' }, allowedOrigin, 502)
+      }
+    }
+
+    if (url.pathname === '/api/ai/copilot/device/poll' && request.method === 'POST') {
+      if (!currentUser || !env.DB) {
+        return jsonResponse({ error: '请先登录' }, allowedOrigin, 401)
+      }
+      const body = await request.json().catch(() => ({}))
+      const deviceCode = String(body?.deviceCode || '').trim()
+      const selectedModel = String(body?.model || 'gpt-4o').trim()
+      if (!deviceCode) {
+        return jsonResponse({ error: '缺少 deviceCode' }, allowedOrigin, 400)
+      }
+      try {
+        const pollRes = await fetch('https://github.com/login/oauth/access_token', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: new URLSearchParams({
+            client_id: COPILOT_CLIENT_ID,
+            device_code: deviceCode,
+            grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+          }).toString(),
+        })
+        const data = await pollRes.json()
+        if (data?.error === 'authorization_pending') {
+          return jsonResponse({ status: 'pending' }, allowedOrigin)
+        }
+        if (data?.error === 'slow_down') {
+          return jsonResponse({ status: 'slow_down', interval: data.interval || 10 }, allowedOrigin)
+        }
+        if (data?.error) {
+          return jsonResponse({ status: 'error', error: data.error_description || data.error }, allowedOrigin, 400)
+        }
+        if (!data?.access_token) {
+          return jsonResponse({ status: 'pending' }, allowedOrigin)
+        }
+
+        // Verify Copilot entitlement immediately via token exchange (same as OpenCode)
+        const session = await exchangeCopilotSessionToken(data.access_token)
+
+        await env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS user_ai_configs (
+             user_id TEXT PRIMARY KEY,
+             encrypted_config TEXT NOT NULL,
+             updated_at TEXT NOT NULL
+           )`,
+        ).run()
+        const nextCfg = {
+          provider: 'github-copilot',
+          npm: '@ai-sdk/openai-compatible',
+          authType: 'copilot_device',
+          baseUrl: session.apiBase,
+          model: selectedModel,
+          apiKey: data.access_token,
+        }
+        const encrypted = await encryptText(JSON.stringify(nextCfg), encKey)
+        const now = new Date().toISOString()
+        await env.DB
+          .prepare(
+            `INSERT INTO user_ai_configs (user_id, encrypted_config, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET
+               encrypted_config = excluded.encrypted_config,
+               updated_at = excluded.updated_at`,
+          )
+          .bind(currentUser.id, encrypted, now)
+          .run()
+
+        return jsonResponse(
+          {
+            status: 'approved',
+            configured: true,
+            provider: 'github-copilot',
+            authType: 'copilot_device',
+            baseUrl: session.apiBase,
+            model: selectedModel,
+            hasApiKey: true,
+            apiKeyMasked: 'ghu_••••(Copilot OAuth)',
+            updatedAt: now,
+          },
+          allowedOrigin,
+        )
+      } catch (err) {
+        return jsonResponse({ status: 'error', error: err?.message || 'Copilot 授权校验失败' }, allowedOrigin, 502)
+      }
+    }
+
     // ─── AI LLM Proxy (POST /api/ai/chat) ───────────────────────────
-    // Requires an authenticated session. Proxies OpenAI-compatible /chat/completions calls server-side to avoid CORS.
+    // Requires an authenticated session. Supports GitHub Copilot (OAuth session token exchange),
+    // Anthropic (/v1/messages), and all OpenAI-compatible providers from models.dev.
     if (url.pathname === '/api/ai/chat' && request.method === 'POST') {
       if (!currentUser) {
         return jsonResponse({ error: '请先登录后再使用 AI 规划功能' }, allowedOrigin, 401)
@@ -413,19 +676,10 @@ export default {
 
       if (!cfg?.apiKey || !cfg?.baseUrl || !cfg?.model) {
         return jsonResponse(
-          { error: '尚未配置大模型 API Key，请先在「设置 → AI 模型配置」中填写。' },
+          { error: '尚未配置大模型，请先在「设置 → AI 模型配置」中选择服务商并完成连接。' },
           allowedOrigin,
           400,
         )
-      }
-
-      const normalizedBase = cfg.baseUrl.replace(/\/+$/, '')
-      const endpoint = normalizedBase.endsWith('/chat/completions')
-        ? normalizedBase
-        : `${normalizedBase}/chat/completions`
-
-      if (!/^https:\/\/[a-zA-Z0-9.-]+/.test(endpoint)) {
-        return jsonResponse({ error: 'Base URL 必须以 https:// 开头' }, allowedOrigin, 400)
       }
 
       const messages = Array.isArray(body?.messages) ? body.messages : []
@@ -433,26 +687,96 @@ export default {
         return jsonResponse({ error: 'messages 不能为空' }, allowedOrigin, 400)
       }
 
-      const payload = {
-        model: cfg.model,
-        messages,
-        temperature: typeof body?.temperature === 'number' ? body.temperature : 0.4,
-        max_tokens: typeof body?.maxTokens === 'number' ? body.maxTokens : 2200,
-      }
-      if (body?.responseFormat === 'json_object') {
-        payload.response_format = { type: 'json_object' }
-      }
-
       try {
-        const upstream = await fetch(endpoint, {
+        // Protocol A: Anthropic native /v1/messages
+        if (cfg.provider === 'anthropic' || cfg.npm === '@ai-sdk/anthropic') {
+          const systemText = messages
+            .filter((m) => m.role === 'system')
+            .map((m) => m.content)
+            .join('\n\n')
+          const nonSystem = messages.filter((m) => m.role !== 'system')
+          const upstream = await fetch(`${cfg.baseUrl.replace(/\/+$/, '')}/messages`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': cfg.apiKey,
+              'anthropic-version': '2023-06-01',
+            },
+            body: JSON.stringify({
+              model: cfg.model,
+              max_tokens: typeof body?.maxTokens === 'number' ? body.maxTokens : 2200,
+              system: systemText || undefined,
+              messages: nonSystem,
+            }),
+          })
+          const rawText = await upstream.text()
+          if (!upstream.ok) {
+            let errMsg = `Anthropic 返回 ${upstream.status}`
+            try {
+              const p = JSON.parse(rawText)
+              errMsg = p?.error?.message || errMsg
+            } catch {
+              // ignore
+            }
+            return jsonResponse({ error: errMsg, status: upstream.status }, allowedOrigin, 502)
+          }
+          const data = JSON.parse(rawText)
+          const content = Array.isArray(data?.content)
+            ? data.content.map((c) => c?.text || '').join('')
+            : ''
+          return jsonResponse({ content, model: data?.model || cfg.model }, allowedOrigin)
+        }
+
+        // Protocol B: GitHub Copilot (exchange GitHub OAuth token for Copilot session JWT + OpenCode headers)
+        let targetBase = cfg.baseUrl.replace(/\/+$/, '')
+        let authBearer = cfg.apiKey
+        const reqHeaders = {
+          'Content-Type': 'application/json',
+        }
+        if (cfg.provider === 'github-copilot') {
+          const session = await exchangeCopilotSessionToken(cfg.apiKey)
+          targetBase = session.apiBase
+          authBearer = session.token
+          Object.assign(reqHeaders, COPILOT_HEADERS)
+        }
+        reqHeaders.Authorization = `Bearer ${authBearer}`
+
+        const endpoint = targetBase.endsWith('/chat/completions')
+          ? targetBase
+          : `${targetBase}/chat/completions`
+
+        if (!/^https:\/\/[a-zA-Z0-9.-]+/.test(endpoint)) {
+          return jsonResponse({ error: 'Base URL 必须以 https:// 开头' }, allowedOrigin, 400)
+        }
+
+        const payload = {
+          model: cfg.model,
+          messages,
+          temperature: typeof body?.temperature === 'number' ? body.temperature : 0.4,
+          max_tokens: typeof body?.maxTokens === 'number' ? body.maxTokens : 2200,
+        }
+        if (body?.responseFormat === 'json_object') {
+          payload.response_format = { type: 'json_object' }
+        }
+
+        let upstream = await fetch(endpoint, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${cfg.apiKey}`,
-          },
+          headers: reqHeaders,
           body: JSON.stringify(payload),
         })
-        const rawText = await upstream.text()
+        let rawText = await upstream.text()
+
+        // Gracefully retry once without response_format if a model rejects json_object
+        if (!upstream.ok && payload.response_format && upstream.status === 400) {
+          delete payload.response_format
+          upstream = await fetch(endpoint, {
+            method: 'POST',
+            headers: reqHeaders,
+            body: JSON.stringify(payload),
+          })
+          rawText = await upstream.text()
+        }
+
         if (!upstream.ok) {
           let errMsg = `模型接口返回 ${upstream.status}`
           try {
@@ -816,10 +1140,12 @@ export default {
             {
               configured: Boolean(parsed.apiKey && parsed.baseUrl && parsed.model),
               provider: parsed.provider || 'custom',
+              npm: parsed.npm || '@ai-sdk/openai-compatible',
+              authType: parsed.authType || 'api_key',
               baseUrl: parsed.baseUrl || '',
               model: parsed.model || '',
               hasApiKey: Boolean(rawKey),
-              apiKeyMasked: masked,
+              apiKeyMasked: parsed.authType === 'copilot_device' ? 'ghu_••••(Copilot OAuth)' : masked,
               updatedAt: row.updated_at,
             },
             allowedOrigin,
@@ -831,24 +1157,30 @@ export default {
 
       if (request.method === 'PUT') {
         const body = await request.json()
-        let existingKey = ''
+        let existing = null
         const existingRow = await env.DB
           .prepare('SELECT encrypted_config FROM user_ai_configs WHERE user_id = ?')
           .bind(currentUser.id)
           .first()
         if (existingRow?.encrypted_config) {
           try {
-            const old = JSON.parse(await decryptText(existingRow.encrypted_config, encKey))
-            existingKey = String(old.apiKey || '')
+            existing = JSON.parse(await decryptText(existingRow.encrypted_config, encKey))
           } catch {
             // ignore corrupted previous config
           }
         }
+        const nextProvider = String(body?.provider || 'custom')
+        const nextAuthType =
+          body?.authType ||
+          (existing?.provider === nextProvider ? existing?.authType : undefined) ||
+          'api_key'
         const nextCfg = {
-          provider: String(body?.provider || 'custom'),
+          provider: nextProvider,
+          npm: String(body?.npm || existing?.npm || '@ai-sdk/openai-compatible'),
+          authType: nextAuthType,
           baseUrl: String(body?.baseUrl || '').trim(),
           model: String(body?.model || '').trim(),
-          apiKey: body?.apiKey ? String(body.apiKey).trim() : existingKey,
+          apiKey: body?.apiKey ? String(body.apiKey).trim() : String(existing?.apiKey || ''),
         }
         if (!nextCfg.baseUrl || !nextCfg.model || !nextCfg.apiKey) {
           return jsonResponse({ error: '请完整填写 Base URL、模型名称与 API Key' }, allowedOrigin, 400)
@@ -871,10 +1203,17 @@ export default {
             ok: true,
             configured: true,
             provider: nextCfg.provider,
+            npm: nextCfg.npm,
+            authType: nextCfg.authType,
             baseUrl: nextCfg.baseUrl,
             model: nextCfg.model,
             hasApiKey: true,
-            apiKeyMasked: rawKey.length > 8 ? `${rawKey.slice(0, 4)}••••${rawKey.slice(-4)}` : '••••••••',
+            apiKeyMasked:
+              nextCfg.authType === 'copilot_device'
+                ? 'ghu_••••(Copilot OAuth)'
+                : rawKey.length > 8
+                  ? `${rawKey.slice(0, 4)}••••${rawKey.slice(-4)}`
+                  : '••••••••',
             updatedAt: now,
           },
           allowedOrigin,

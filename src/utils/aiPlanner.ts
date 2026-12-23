@@ -2,64 +2,41 @@ import type { ExplorePlace, PlaceCategory, TravelStop, Trip } from '../types/tra
 import { searchGeocodeNominatim } from './explore'
 import { loadGoogleMapsApiKey, searchGooglePlacesLive } from './googleMapsApi'
 
-export type AiProviderId = 'deepseek' | 'gemini' | 'openai' | 'qwen' | 'kimi' | 'custom'
+export type AiProviderId = string
 
-export interface AiProviderPreset {
-  id: AiProviderId
-  label: string
-  baseUrl: string
-  defaultModel: string
-  hint: string
+export interface CatalogModel {
+  id: string
+  name: string
+  reasoning: boolean
+  toolCall: boolean
+  structuredOutput: boolean
+  contextLimit: number
+  costInput: number | null
+  costOutput: number | null
 }
 
-export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
-  {
-    id: 'deepseek',
-    label: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com',
-    defaultModel: 'deepseek-chat',
-    hint: '性价比极高，中文旅行规划表现优秀',
-  },
-  {
-    id: 'gemini',
-    label: 'Gemini',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    defaultModel: 'gemini-2.5-flash',
-    hint: '速度快、逻辑清晰，支持 OpenAI 兼容端点',
-  },
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o-mini',
-    hint: '结构化规划稳定',
-  },
-  {
-    id: 'qwen',
-    label: '通义千问',
-    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    defaultModel: 'qwen-plus',
-    hint: '国内访问快，中文地名理解准',
-  },
-  {
-    id: 'kimi',
-    label: 'Kimi',
-    baseUrl: 'https://api.moonshot.cn/v1',
-    defaultModel: 'moonshot-v1-8k',
-    hint: '长对话行程梳理友好',
-  },
-  {
-    id: 'custom',
-    label: '自定义',
-    baseUrl: '',
-    defaultModel: '',
-    hint: '任意兼容 OpenAI /chat/completions 的 HTTPS 服务',
-  },
-]
+export interface CatalogProvider {
+  id: string
+  name: string
+  api: string
+  npm: string
+  env: string[]
+  authMode: 'copilot_device' | 'api_key'
+  featured: boolean
+  models: CatalogModel[]
+}
+
+export interface ModelsCatalog {
+  updatedAt: string
+  source: string
+  providers: CatalogProvider[]
+}
 
 export interface AiConfigState {
   configured: boolean
   provider: AiProviderId
+  npm?: string
+  authType?: 'copilot_device' | 'api_key'
   baseUrl: string
   model: string
   hasApiKey: boolean
@@ -67,8 +44,16 @@ export interface AiConfigState {
   storageMode: 'cloud' | 'local' | 'none'
 }
 
-const LOCAL_AI_KEY = 'travelbeaver_ai_local_cfg_v1'
+export interface CopilotDeviceStart {
+  deviceCode: string
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+  interval: number
+}
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL?.trim() || '').replace(/\/+$/, '')
+let catalogMemoryCache: ModelsCatalog | null = null
 
 function getAuthToken(): string {
   try {
@@ -79,28 +64,84 @@ function getAuthToken(): string {
 }
 
 export function isCloudAiReady(): boolean {
-  return Boolean(API_BASE)
+  return Boolean(API_BASE && getAuthToken())
 }
 
-export function loadLocalAiConfig(): {
-  provider: AiProviderId
-  baseUrl: string
-  model: string
-  apiKey: string
-} | null {
-  try {
-    const raw = localStorage.getItem(LOCAL_AI_KEY)
-    if (!raw) return null
-    const p = JSON.parse(raw)
-    if (!p?.baseUrl || !p?.model) return null
+export async function fetchModelsCatalog(): Promise<ModelsCatalog> {
+  if (catalogMemoryCache) return catalogMemoryCache
+  const token = getAuthToken()
+  if (!API_BASE || !token) {
+    throw new Error('请先使用 Google 或 GitHub 登录云端账号以拉取 models.dev 模型目录')
+  }
+  const res = await fetch(`${API_BASE}/api/ai/catalog`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data?.error || '无法加载 models.dev 模型目录')
+  }
+  catalogMemoryCache = data as ModelsCatalog
+  return catalogMemoryCache
+}
+
+export async function startCopilotDeviceFlow(): Promise<CopilotDeviceStart> {
+  const token = getAuthToken()
+  if (!API_BASE || !token) {
+    throw new Error('请先使用 Google 或 GitHub 登录后再连接 GitHub Copilot')
+  }
+  const res = await fetch(`${API_BASE}/api/ai/copilot/device/start`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data?.deviceCode) {
+    throw new Error(data?.error || '启动 GitHub Copilot 授权失败')
+  }
+  return data as CopilotDeviceStart
+}
+
+export async function pollCopilotDeviceFlow(
+  deviceCode: string,
+  model: string,
+): Promise<{
+  status: 'pending' | 'slow_down' | 'approved' | 'error'
+  interval?: number
+  error?: string
+  config?: AiConfigState
+}> {
+  const token = getAuthToken()
+  const res = await fetch(`${API_BASE}/api/ai/copilot/device/poll`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ deviceCode, model }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (data?.status === 'approved') {
     return {
-      provider: (p.provider as AiProviderId) || 'custom',
-      baseUrl: String(p.baseUrl),
-      model: String(p.model),
-      apiKey: String(p.apiKey || ''),
+      status: 'approved',
+      config: {
+        configured: true,
+        provider: 'github-copilot',
+        npm: '@ai-sdk/openai-compatible',
+        authType: 'copilot_device',
+        baseUrl: data.baseUrl || 'https://api.githubcopilot.com',
+        model: data.model || model,
+        hasApiKey: true,
+        apiKeyMasked: data.apiKeyMasked || 'ghu_••••(Copilot OAuth)',
+        storageMode: 'cloud',
+      },
     }
-  } catch {
-    return null
+  }
+  if (!res.ok) {
+    return { status: 'error', error: data?.error || 'Copilot 授权失败' }
+  }
+  return {
+    status: data?.status || 'pending',
+    interval: data?.interval,
+    error: data?.error,
   }
 }
 
@@ -116,7 +157,9 @@ export async function fetchAiConfigStatus(): Promise<AiConfigState> {
         if (d?.configured) {
           return {
             configured: true,
-            provider: (d.provider as AiProviderId) || 'custom',
+            provider: d.provider || 'custom',
+            npm: d.npm || '@ai-sdk/openai-compatible',
+            authType: d.authType || 'api_key',
             baseUrl: d.baseUrl || '',
             model: d.model || '',
             hasApiKey: Boolean(d.hasApiKey),
@@ -126,29 +169,17 @@ export async function fetchAiConfigStatus(): Promise<AiConfigState> {
         }
       }
     } catch {
-      // fall through to local check
-    }
-  }
-
-  const local = loadLocalAiConfig()
-  if (local && local.apiKey) {
-    const k = local.apiKey
-    return {
-      configured: true,
-      provider: local.provider,
-      baseUrl: local.baseUrl,
-      model: local.model,
-      hasApiKey: true,
-      apiKeyMasked: k.length > 8 ? `${k.slice(0, 4)}••••${k.slice(-4)}` : '••••••••',
-      storageMode: 'local',
+      // fall through
     }
   }
 
   return {
     configured: false,
-    provider: 'deepseek',
-    baseUrl: AI_PROVIDER_PRESETS[0].baseUrl,
-    model: AI_PROVIDER_PRESETS[0].defaultModel,
+    provider: 'github-copilot',
+    npm: '@ai-sdk/openai-compatible',
+    authType: 'copilot_device',
+    baseUrl: 'https://api.githubcopilot.com',
+    model: 'gpt-4o',
     hasApiKey: false,
     storageMode: 'none',
   }
@@ -156,54 +187,40 @@ export async function fetchAiConfigStatus(): Promise<AiConfigState> {
 
 export async function saveAiConfig(input: {
   provider: AiProviderId
+  npm?: string
+  authType?: 'copilot_device' | 'api_key'
   baseUrl: string
   model: string
-  apiKey: string
+  apiKey?: string
 }): Promise<AiConfigState> {
   const token = getAuthToken()
-  if (API_BASE && token) {
-    const res = await fetch(`${API_BASE}/api/ai/config`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(input),
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data?.error || '保存云端配置失败')
-    // Clear any leftover plaintext local key once safely stored encrypted in D1
-    localStorage.removeItem(LOCAL_AI_KEY)
-    return {
-      configured: true,
-      provider: (data.provider as AiProviderId) || input.provider,
-      baseUrl: data.baseUrl || input.baseUrl,
-      model: data.model || input.model,
-      hasApiKey: true,
-      apiKeyMasked: data.apiKeyMasked || '••••••••',
-      storageMode: 'cloud',
-    }
+  if (!API_BASE || !token) {
+    throw new Error('请先使用 Google 或 GitHub 登录云端账号后再保存加密模型配置')
   }
-
-  // Not logged in to cloud yet — store locally and still proxy requests via Worker
-  if (!input.apiKey.trim()) {
-    throw new Error('请填写 API Key')
-  }
-  localStorage.setItem(LOCAL_AI_KEY, JSON.stringify(input))
-  const k = input.apiKey.trim()
+  const res = await fetch(`${API_BASE}/api/ai/config`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(input),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data?.error || '保存云端配置失败')
   return {
     configured: true,
-    provider: input.provider,
-    baseUrl: input.baseUrl.trim(),
-    model: input.model.trim(),
+    provider: data.provider || input.provider,
+    npm: data.npm || input.npm || '@ai-sdk/openai-compatible',
+    authType: data.authType || input.authType || 'api_key',
+    baseUrl: data.baseUrl || input.baseUrl,
+    model: data.model || input.model,
     hasApiKey: true,
-    apiKeyMasked: k.length > 8 ? `${k.slice(0, 4)}••••${k.slice(-4)}` : '••••••••',
-    storageMode: 'local',
+    apiKeyMasked: data.apiKeyMasked || '••••••••',
+    storageMode: 'cloud',
   }
 }
 
 export async function deleteAiConfig(): Promise<void> {
-  localStorage.removeItem(LOCAL_AI_KEY)
   const token = getAuthToken()
   if (API_BASE && token) {
     await fetch(`${API_BASE}/api/ai/config`, {
@@ -217,13 +234,10 @@ async function callLlmViaWorker(
   messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
   options?: { json?: boolean; temperature?: number; maxTokens?: number },
 ): Promise<string> {
-  if (!API_BASE) {
-    throw new Error('未配置后端代理地址（VITE_API_BASE_URL）')
-  }
   const token = getAuthToken()
-  const local = loadLocalAiConfig()
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (token) headers.Authorization = `Bearer ${token}`
+  if (!API_BASE || !token) {
+    throw new Error('请先使用 Google 或 GitHub 登录后再使用 AI 规划')
+  }
 
   const body: Record<string, unknown> = {
     messages,
@@ -231,17 +245,13 @@ async function callLlmViaWorker(
     maxTokens: options?.maxTokens ?? 2400,
   }
   if (options?.json) body.responseFormat = 'json_object'
-  // Only send inlineConfig when user is not logged into cloud (or has a local override)
-  if (!token && local?.apiKey) {
-    body.inlineConfig = local
-  } else if (token && local?.apiKey) {
-    // Cloud config takes priority on Worker side unless missing
-    body.inlineConfig = local
-  }
 
   const res = await fetch(`${API_BASE}/api/ai/chat`, {
     method: 'POST',
-    headers,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
     body: JSON.stringify(body),
   })
   const data = await res.json().catch(() => ({}))
