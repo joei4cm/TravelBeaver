@@ -1,4 +1,5 @@
 import type { ExplorePlace, PlaceCategory, TravelStop, Trip } from '../types/travel'
+import { getStoredToken } from './cloudApi'
 import { searchGeocodeNominatim } from './explore'
 import { loadGoogleMapsApiKey, searchGooglePlacesLive } from './googleMapsApi'
 
@@ -56,11 +57,7 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL?.trim() || '').replace(/\/+$
 let catalogMemoryCache: ModelsCatalog | null = null
 
 function getAuthToken(): string {
-  try {
-    return localStorage.getItem('travelbeaver_cloud_token') || ''
-  } catch {
-    return ''
-  }
+  return getStoredToken() || ''
 }
 
 export function isCloudAiReady(): boolean {

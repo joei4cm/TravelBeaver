@@ -50,7 +50,7 @@ function handleDeepLink(urlStr) {
     const token = parsed.searchParams.get('token')
     if (token) {
       mainWindow.webContents.executeJavaScript(
-        `localStorage.setItem('travelbeaver_cloud_token', ${JSON.stringify(token)}); window.location.reload();`,
+        `localStorage.setItem('travelbeaver_cf_token', ${JSON.stringify(token)}); window.location.reload();`,
       )
     }
   } catch {

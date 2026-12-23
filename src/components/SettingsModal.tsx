@@ -413,12 +413,29 @@ export function SettingsModal({
                   服务商 {catalog.length > 0 ? `(${catalog.length})` : ''}
                 </label>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  {catalog.length > 10 && (
+                  {catalog.length > 0 && (
                     <input
                       className="input"
                       value={providerFilter}
-                      onChange={(e) => setProviderFilter(e.target.value)}
-                      placeholder="筛选服务商（如 openrouter / xai）"
+                      onChange={(e) => {
+                        const q = e.target.value
+                        setProviderFilter(q)
+                        const lower = q.trim().toLowerCase()
+                        if (lower) {
+                          const matches = catalog.filter(
+                            (p) =>
+                              p.name.toLowerCase().includes(lower) ||
+                              p.id.toLowerCase().includes(lower),
+                          )
+                          if (
+                            matches.length > 0 &&
+                            !matches.some((m) => m.id === selectedProviderId)
+                          ) {
+                            handleSelectProvider(matches[0].id)
+                          }
+                        }
+                      }}
+                      placeholder="搜索服务商（如 copilot / openai / openrouter）"
                       style={{ height: 30, fontSize: 11.5 }}
                     />
                   )}
@@ -435,7 +452,9 @@ export function SettingsModal({
                         </option>
                       ))
                     ) : (
-                      <option value={selectedProviderId}>{selectedProviderId}</option>
+                      <option value={selectedProviderId}>
+                        {providerFilter.trim() ? `未找到「${providerFilter.trim()}」` : selectedProviderId}
+                      </option>
                     )}
                   </select>
                 </div>
