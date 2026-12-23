@@ -26,7 +26,7 @@ import type {
   TravelStop,
 } from '../types/travel'
 import { CATEGORY_META, formatCurrency, formatDuration, getDayColor, STATUS_META } from '../utils/format'
-import { loadGoogleMapsApiKey, searchNearbyGooglePlaces } from '../utils/googleMapsApi'
+import { searchNearbyGooglePlaces } from '../utils/googleMapsApi'
 import {
   buildGoogleMapsDirectionsUrl,
   fetchRoadRoute,
@@ -1089,10 +1089,7 @@ export function MapView({
 
       {/* Floating Street View Mini-Window (Picture-in-Picture) */}
       {!compact && streetViewTarget && (() => {
-        const gKey = loadGoogleMapsApiKey()
-        const embedUrl = gKey
-          ? `https://www.google.com/maps/embed/v1/streetview?key=${encodeURIComponent(gKey)}&location=${streetViewTarget.lat},${streetViewTarget.lng}&heading=0&pitch=0&fov=85`
-          : `https://maps.google.com/maps?q=&layer=c&cbll=${streetViewTarget.lat},${streetViewTarget.lng}&cbp=11,0,0,0,0&output=svembed`
+        const embedUrl = `https://maps.google.com/maps?q=&layer=c&cbll=${streetViewTarget.lat},${streetViewTarget.lng}&cbp=11,0,0,0,0&output=svembed`
         const externalUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${streetViewTarget.lat},${streetViewTarget.lng}`
         return (
           <div
