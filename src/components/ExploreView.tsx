@@ -295,12 +295,12 @@ export function ExploreView({
 
             {places.length === 0 ? (
               <div className="empty-state" style={{ marginTop: 8 }}>
-                <Compass size={28} style={{ color: 'var(--accent-terracotta)' }} />
-                <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: 17 }}>
-                  全部数据实时查询，绝无内置假推荐
+                <Compass size={26} style={{ color: 'var(--accent-terracotta)' }} />
+                <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: 17, fontWeight: 500 }}>
+                  探索「{trip.region}」周边好去处
                 </h3>
-                <p style={{ fontSize: 12.5, color: 'var(--ink-muted)', maxWidth: 360 }}>
-                  输入关键词或点击上方「人气餐馆 / 咖啡茶室 / 博物馆 / 必去景点」，即刻拉取真实地点并同步标在右侧地图上，一键加入待排期或指定日期。
+                <p style={{ fontSize: 12.5, color: 'var(--ink-muted)', maxWidth: 320 }}>
+                  输入关键词或点击上方分类，即可在地图上浏览并一键加入行程。
                 </p>
               </div>
             ) : (

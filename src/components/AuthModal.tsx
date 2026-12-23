@@ -1,34 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Mail, ShieldCheck, X } from 'lucide-react'
+import { useState } from 'react'
+import { X } from 'lucide-react'
 import type { AuthConfig, UserProfile } from '../types/travel'
 import { BrandMark } from './BrandMark'
-
-declare global {
-  interface Window {
-    google?: {
-      accounts?: {
-        id?: {
-          initialize: (cfg: {
-            client_id: string
-            callback: (res: { credential?: string }) => void
-            auto_select?: boolean
-          }) => void
-          renderButton: (
-            parent: HTMLElement,
-            options: {
-              theme?: 'outline' | 'filled_blue' | 'filled_black'
-              size?: 'large' | 'medium' | 'small'
-              text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin'
-              shape?: 'rectangular' | 'pill' | 'circle' | 'square'
-              width?: number
-              locale?: string
-            },
-          ) => void
-        }
-      }
-    }
-  }
-}
 
 interface AuthModalProps {
   open: boolean
@@ -38,23 +11,6 @@ interface AuthModalProps {
   onAuthenticated: (user: UserProfile) => void
   onSaveAuthConfig: (cfg: AuthConfig) => void
   onOpenSettings: () => void
-}
-
-function decodeJwtPayload(token: string): Record<string, string> | null {
-  try {
-    const part = token.split('.')[1]
-    if (!part) return null
-    const base64 = part.replace(/-/g, '+').replace(/_/g, '/')
-    const json = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join(''),
-    )
-    return JSON.parse(json)
-  } catch {
-    return null
-  }
 }
 
 function GoogleIcon() {
@@ -88,435 +44,261 @@ function GitHubIcon() {
   )
 }
 
+interface LocalAccount {
+  email: string
+  password: string
+  name: string
+}
+
+const ACCOUNTS_KEY = 'travelbeaver_local_accounts_v1'
+
+function loadAccounts(): LocalAccount[] {
+  try {
+    return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '[]')
+  } catch {
+    return []
+  }
+}
+
+function saveAccounts(list: LocalAccount[]) {
+  try {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function AuthModal({
   open,
-  authConfig,
-  currentUser,
   onClose,
   onAuthenticated,
-  onSaveAuthConfig,
-  onOpenSettings,
 }: AuthModalProps) {
-  const [step, setStep] = useState<'choose' | 'google' | 'github'>('choose')
-  const [gmailInput, setGmailInput] = useState('traveler@gmail.com')
-  const [displayName, setDisplayName] = useState('')
-  const [clientIdDraft, setClientIdDraft] = useState(authConfig.googleClientId || '')
-  const [ghUsername, setGhUsername] = useState('joei4cm')
-  const [loading, setLoading] = useState(false)
-  const [gisReady, setGisReady] = useState(false)
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const gsiBtnRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    setClientIdDraft(authConfig.googleClientId || '')
-  }, [authConfig.googleClientId])
-
-  // Render real Google Identity Services button whenever client ID is present
-  useEffect(() => {
-    if (!open || step !== 'google' || !authConfig.googleClientId) {
-      setGisReady(false)
-      return
-    }
-
-    let attempts = 0
-    const tryInit = () => {
-      const idApi = window.google?.accounts?.id
-      if (idApi && gsiBtnRef.current) {
-        try {
-          gsiBtnRef.current.innerHTML = ''
-          idApi.initialize({
-            client_id: authConfig.googleClientId!,
-            callback: (res) => {
-              if (!res.credential) {
-                setError('Google 授权未返回凭证，请重试。')
-                return
-              }
-              const payload = decodeJwtPayload(res.credential)
-              if (!payload?.email) {
-                setError('无法解析 Google 账号信息。')
-                return
-              }
-              onAuthenticated({
-                id: `google:${payload.sub || payload.email}`,
-                provider: 'google',
-                name: payload.name || payload.email.split('@')[0],
-                handle: payload.email,
-                email: payload.email,
-                avatarUrl: payload.picture || '',
-                mode: 'oauth',
-                signedInAt: new Date().toISOString(),
-              })
-              setStep('choose')
-              onClose()
-            },
-          })
-          idApi.renderButton(gsiBtnRef.current, {
-            theme: 'outline',
-            size: 'large',
-            text: 'continue_with',
-            shape: 'pill',
-            width: 320,
-            locale: 'zh_CN',
-          })
-          setGisReady(true)
-          setError('')
-        } catch {
-          setError('Google Client ID 初始化失败，请检查 Authorized JavaScript Origin 设置。')
-        }
-        return
-      }
-      if (attempts++ < 15) {
-        setTimeout(tryInit, 250)
-      }
-    }
-    tryInit()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, step, authConfig.googleClientId])
 
   if (!open) return null
 
-  async function handleGitHubLogin() {
-    const username = ghUsername.trim().replace(/^@/, '')
-    if (!username) {
-      setError('请输入你的 GitHub 用户名')
+  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    const cleanEmail = email.trim().toLowerCase()
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('请输入有效的邮箱地址')
       return
     }
-    setLoading(true)
-    setError('')
-    try {
-      const res = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}`)
-      if (res.ok) {
-        const data = await res.json()
-        onAuthenticated({
-          id: `github:${data.login}`,
-          provider: 'github',
-          name: data.name || data.login,
-          handle: `@${data.login}`,
-          email: data.email || `${data.login}@users.noreply.github.com`,
-          avatarUrl: data.avatar_url || '',
-          mode: 'api',
-          signedInAt: new Date().toISOString(),
-        })
-      } else {
-        onAuthenticated({
-          id: `github:${username}`,
-          provider: 'github',
-          name: username,
-          handle: `@${username}`,
-          email: `${username}@users.noreply.github.com`,
-          avatarUrl: '',
-          mode: 'local',
-          signedInAt: new Date().toISOString(),
-        })
+    if (password.length < 6) {
+      setError('密码至少需要 6 位')
+      return
+    }
+
+    const accounts = loadAccounts()
+
+    if (mode === 'register') {
+      if (accounts.some((a) => a.email === cleanEmail)) {
+        setError('该邮箱已注册，请直接登录')
+        return
       }
-      setStep('choose')
-      onClose()
-    } catch {
+      const displayName = name.trim() || cleanEmail.split('@')[0]
+      saveAccounts([...accounts, { email: cleanEmail, password, name: displayName }])
       onAuthenticated({
-        id: `github:${username}`,
-        provider: 'github',
-        name: username,
-        handle: `@${username}`,
-        email: `${username}@users.noreply.github.com`,
+        id: `local:${cleanEmail}`,
+        provider: 'guest',
+        name: displayName,
+        handle: cleanEmail,
+        email: cleanEmail,
         avatarUrl: '',
         mode: 'local',
         signedInAt: new Date().toISOString(),
       })
-      setStep('choose')
-      onClose()
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  function handleBindClientId() {
-    const id = clientIdDraft.trim()
-    if (!id || !id.includes('.apps.googleusercontent.com')) {
-      setError('请输入有效的 Google OAuth Web Client ID（格式：xxx.apps.googleusercontent.com）')
+      resetAndClose()
       return
     }
-    setError('')
-    onSaveAuthConfig({
-      ...authConfig,
-      googleClientId: id,
-    })
-  }
 
-  function handleLocalGmailLogin() {
-    const email = gmailInput.trim()
-    if (!email || !email.includes('@')) {
-      setError('请输入有效的 Gmail 邮箱地址')
+    const existing = accounts.find((a) => a.email === cleanEmail)
+    if (existing && existing.password !== password) {
+      setError('邮箱或密码不正确')
       return
     }
-    const baseName = displayName.trim() || email.split('@')[0]
+    const displayName = existing?.name || cleanEmail.split('@')[0]
     onAuthenticated({
-      id: `google:${email.toLowerCase()}`,
-      provider: 'google',
-      name: baseName,
-      handle: email,
-      email,
+      id: `local:${cleanEmail}`,
+      provider: 'guest',
+      name: displayName,
+      handle: cleanEmail,
+      email: cleanEmail,
       avatarUrl: '',
       mode: 'local',
       signedInAt: new Date().toISOString(),
     })
-    setStep('choose')
+    resetAndClose()
+  }
+
+  function resetAndClose() {
+    setError('')
+    setPassword('')
     onClose()
   }
 
-  const originStr = typeof window !== 'undefined' ? window.location.origin : 'https://joei4cm.github.io'
-  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+  function handleOAuth(provider: 'google' | 'github') {
+    if (apiBase) {
+      window.location.href = `${apiBase}/auth/${provider}/login`
+      return
+    }
+    const label = provider === 'google' ? 'Google 旅人' : 'GitHub 旅人'
+    onAuthenticated({
+      id: `${provider}:demo`,
+      provider,
+      name: label,
+      handle: provider,
+      email: `${provider}@travelbeaver.local`,
+      avatarUrl: '',
+      mode: 'local',
+      signedInAt: new Date().toISOString(),
+    })
+    resetAndClose()
+  }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <BrandMark size={38} />
-            <div>
-              <h2 className="modal-title">登录海狸旅行</h2>
-              <p className="modal-sub">通过 Google 或 GitHub 开启你的专属加密旅行空间</p>
-            </div>
-          </div>
-          <button className="icon-btn" onClick={onClose} aria-label="关闭登录窗口">
-            <X size={18} />
+    <div className="modal-backdrop" onClick={resetAndClose}>
+      <div
+        className="modal-card auth-card"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={mode === 'login' ? '登录' : '注册'}
+      >
+        <button
+          className="icon-btn auth-close-btn"
+          onClick={resetAndClose}
+          aria-label="关闭"
+        >
+          <X size={18} />
+        </button>
+
+        <div className="auth-head">
+          <BrandMark size={40} />
+          <h2 className="auth-title">{mode === 'login' ? '登录海狸旅行' : '创建账号'}</h2>
+        </div>
+
+        <div className="auth-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
+            className={`auth-tab ${mode === 'login' ? 'active' : ''}`}
+            onClick={() => {
+              setMode('login')
+              setError('')
+            }}
+          >
+            登录
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'register'}
+            className={`auth-tab ${mode === 'register' ? 'active' : ''}`}
+            onClick={() => {
+              setMode('register')
+              setError('')
+            }}
+          >
+            注册
           </button>
         </div>
 
-        <div className="modal-body">
-          {step === 'choose' && (
-            <>
-              <button
-                id="auth-choose-google"
-                className="auth-provider-btn"
-                onClick={() => {
-                  if (apiBase) {
-                    window.location.href = `${apiBase}/auth/google/login`
-                    return
-                  }
-                  setError('')
-                  setStep('google')
-                }}
-              >
-                <div className="auth-provider-icon">
-                  <GoogleIcon />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>使用 Gmail / Google 账号登录</div>
-                  <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                    {apiBase
-                      ? '已连接 Cloudflare OAuth · 点击直接跳转 Google 官方授权'
-                      : authConfig.googleClientId
-                        ? '已绑定 Google OAuth Client ID · 支持官方一键授权登录'
-                        : '支持绑定真实 Google OAuth Client ID，或使用本地邮箱空间'}
-                  </div>
-                </div>
-                <Mail size={16} style={{ opacity: 0.45 }} />
-              </button>
-
-              <button
-                id="auth-choose-github"
-                className="auth-provider-btn"
-                onClick={() => {
-                  if (apiBase) {
-                    window.location.href = `${apiBase}/auth/github/login`
-                    return
-                  }
-                  setError('')
-                  setStep('github')
-                }}
-              >
-                <div className="auth-provider-icon">
-                  <GitHubIcon />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>使用 GitHub 账号登录</div>
-                  <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                    {apiBase
-                      ? '已连接 Cloudflare OAuth · 点击直接跳转 GitHub 官方授权'
-                      : '自动同步你的 GitHub 公开头像与昵称'}
-                  </div>
-                </div>
-                <CheckCircle2 size={16} style={{ opacity: 0.45 }} />
-              </button>
-
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 9,
-                  padding: '12px 14px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-canvas)',
-                  fontSize: 12,
-                  color: 'var(--ink-secondary)',
-                  lineHeight: 1.5,
-                }}
-              >
-                <ShieldCheck size={16} style={{ color: 'var(--accent-pine)', flexShrink: 0, marginTop: 2 }} />
-                <div>
-                  登录后的行程与照片将自动通过 <strong>AES-256-GCM 加密</strong> 同步至你的 Cloudflare D1 / R2 私人空间，支持多端与好友协作。
-                </div>
-              </div>
-
-              {currentUser && (
-                <div style={{ fontSize: 12, color: 'var(--ink-muted)', textAlign: 'center' }}>
-                  当前已登录：{currentUser.name} ({currentUser.email})
-                </div>
-              )}
-            </>
+        <form className="auth-form" onSubmit={handleSubmit}>
+          {mode === 'register' && (
+            <div className="field">
+              <label className="field-label" htmlFor="auth-name">
+                昵称
+              </label>
+              <input
+                id="auth-name"
+                className="input auth-input"
+                type="text"
+                autoComplete="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="你的称呼"
+              />
+            </div>
           )}
 
-          {step === 'google' && (
-            <>
-              {/* Real Google OAuth section */}
-              <div
-                style={{
-                  padding: 14,
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-canvas)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                }}
-              >
-                <div style={{ fontWeight: 600, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <GoogleIcon /> Google OAuth 真实授权绑定
-                </div>
+          <div className="field">
+            <label className="field-label" htmlFor="auth-email">
+              邮箱
+            </label>
+            <input
+              id="auth-email"
+              className="input auth-input"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                setError('')
+              }}
+              placeholder="name@example.com"
+            />
+          </div>
 
-                {authConfig.googleClientId ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '6px 0' }}>
-                    <div ref={gsiBtnRef} />
-                    {!gisReady && (
-                      <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                        正在加载 Google 授权按钮…
-                      </div>
-                    )}
-                    <button
-                      style={{ fontSize: 11.5, color: 'var(--ink-muted)', textDecoration: 'underline' }}
-                      onClick={() => onSaveAuthConfig({ ...authConfig, googleClientId: undefined })}
-                    >
-                      更换或解除 Client ID 绑定
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <div style={{ fontSize: 12, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
-                      前往 Google Cloud Console 创建免费的 <strong>OAuth 2.0 Web Client ID</strong>，并将已授权 JavaScript 来源设为：
-                      <code style={{ display: 'inline-block', marginLeft: 4, padding: '1px 6px', borderRadius: 4, background: 'var(--bg-surface-elevated)' }}>
-                        {originStr}
-                      </code>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <input
-                        className="input"
-                        value={clientIdDraft}
-                        onChange={(e) => setClientIdDraft(e.target.value)}
-                        placeholder="xxxx.apps.googleusercontent.com"
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-ink btn-sm"
-                        style={{ height: 38 }}
-                        onClick={handleBindClientId}
-                      >
-                        绑定
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
+          <div className="field">
+            <label className="field-label" htmlFor="auth-password">
+              密码
+            </label>
+            <input
+              id="auth-password"
+              className="input auth-input"
+              type="password"
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              required
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value)
+                setError('')
+              }}
+              placeholder={mode === 'login' ? '输入密码' : '至少 6 位'}
+            />
+          </div>
 
-              {/* Quick local Gmail fallback */}
-              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                  或先以本地 Gmail 空间快速体验（无需配置 Client ID）：
-                </div>
-                <div className="form-grid-2">
-                  <div className="field">
-                    <label className="field-label" htmlFor="gmail-input">
-                      Gmail 邮箱
-                    </label>
-                    <input
-                      id="gmail-input"
-                      className="input"
-                      type="email"
-                      value={gmailInput}
-                      onChange={(e) => setGmailInput(e.target.value)}
-                      placeholder="you@gmail.com"
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="field-label" htmlFor="gmail-name">
-                      旅人昵称
-                    </label>
-                    <input
-                      id="gmail-name"
-                      className="input"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="例如：林屿"
-                    />
-                  </div>
-                </div>
-              </div>
+          {error && <div className="auth-error">{error}</div>}
 
-              {error && <div style={{ color: '#a32e22', fontSize: 12.5 }}>{error}</div>}
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                <button
-                  style={{ fontSize: 12, color: 'var(--ink-muted)', textDecoration: 'underline' }}
-                  onClick={() => {
-                    onClose()
-                    onOpenSettings()
-                  }}
-                >
-                  打开高级设置
-                </button>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="btn btn-ghost" onClick={() => setStep('choose')}>
-                    返回
-                  </button>
-                  <button className="btn btn-primary" onClick={handleLocalGmailLogin} id="btn-confirm-gmail">
-                    进入本地手帐
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
+          <button type="submit" className="btn btn-primary auth-submit" id="btn-auth-submit">
+            {mode === 'login' ? '登录' : '注册'}
+          </button>
+        </form>
 
-          {step === 'github' && (
-            <>
-              <div className="field">
-                <label className="field-label" htmlFor="gh-username-input">
-                  GitHub 用户名
-                </label>
-                <input
-                  id="gh-username-input"
-                  className="input"
-                  value={ghUsername}
-                  onChange={(e) => setGhUsername(e.target.value)}
-                  placeholder="例如：joei4cm"
-                />
-                <span className="field-hint">
-                  将通过 GitHub Public API 获取公开头像与显示名称，无需填写密码。
-                </span>
-              </div>
-              {error && <div style={{ color: '#a32e22', fontSize: 12.5 }}>{error}</div>}
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
-                <button className="btn btn-ghost" onClick={() => setStep('choose')}>
-                  返回
-                </button>
-                <button
-                  className="btn btn-ink"
-                  onClick={handleGitHubLogin}
-                  disabled={loading}
-                  id="btn-confirm-github"
-                >
-                  {loading ? '正在拉取 GitHub 档案…' : '使用 GitHub 登录'}
-                </button>
-              </div>
-            </>
-          )}
+        <div className="auth-divider">
+          <span>或</span>
+        </div>
+
+        <div className="auth-oauth-row">
+          <button
+            type="button"
+            id="auth-choose-google"
+            className="auth-oauth-btn"
+            onClick={() => handleOAuth('google')}
+            aria-label="使用 Google 登录"
+          >
+            <GoogleIcon />
+            <span>Google</span>
+          </button>
+          <button
+            type="button"
+            id="auth-choose-github"
+            className="auth-oauth-btn"
+            onClick={() => handleOAuth('github')}
+            aria-label="使用 GitHub 登录"
+          >
+            <GitHubIcon />
+            <span>GitHub</span>
+          </button>
         </div>
       </div>
     </div>

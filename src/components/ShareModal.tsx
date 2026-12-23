@@ -88,8 +88,8 @@ export function ShareModal({
               <Share2 size={18} />
             </div>
             <div>
-              <h2 className="modal-title">分享与多人协作</h2>
-              <p className="modal-sub">「{trip.title}」· AES-256-GCM 加密云存储</p>
+              <h2 className="modal-title">分享与协作</h2>
+              <p className="modal-sub">「{trip.title}」</p>
             </div>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="关闭">
@@ -98,25 +98,20 @@ export function ShareModal({
         </div>
 
         <div className="modal-body">
-          {/* Encryption notice */}
           <div
             style={{
               display: 'flex',
-              alignItems: 'flex-start',
-              gap: 9,
-              padding: '10px 12px',
+              alignItems: 'center',
+              gap: 8,
+              padding: '9px 12px',
               borderRadius: 'var(--radius-md)',
               background: 'var(--accent-pine-soft)',
               color: '#22473a',
               fontSize: 12,
-              lineHeight: 1.5,
             }}
           >
-            <ShieldCheck size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
-              所有行程数据与云端照片在写入 <strong>Cloudflare D1 / R2</strong> 前均自动通过{' '}
-              <strong>AES-256-GCM</strong> 独立随机 IV 加密存储。
-            </div>
+            <ShieldCheck size={15} style={{ flexShrink: 0 }} />
+            <span>行程与云端照片已自动加密保存，仅限授权成员访问。</span>
           </div>
 
           {!cloudReady ? (

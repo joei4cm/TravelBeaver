@@ -102,25 +102,25 @@ export function ItineraryView({
 
   const mapStops = useMemo(() => trip.stops.filter((s) => s.dayIndex >= 0), [trip.stops])
 
-  const draftCount = trip.stops.filter((s) => s.dayIndex < 0).length
-  const currentDayForAdd = activeDay === 'all' ? 0 : activeDay === 'draft' ? -1 : activeDay
+  const poolStops = trip.stops.filter((s) => s.dayIndex < 0)
+  const currentDayForAdd = activeDay === 'all' ? 0 : activeDay === 'draft' ? 0 : activeDay
 
   const displayedDays: number[] =
-    activeDay === 'draft'
-      ? [-1]
-      : activeDay === 'all'
-        ? [...(draftCount > 0 ? [-1] : []), ...Array.from({ length: trip.days }, (_, i) => i)]
-        : [activeDay]
+    activeDay === 'all' || activeDay === 'draft'
+      ? Array.from({ length: trip.days }, (_, i) => i)
+      : [activeDay]
 
   const modeMeta = TRAVEL_MODE_META[travelMode]
   const ModeIcon = MODE_ICON[travelMode]
 
-  // Categories actually present in the trip for clean filter bar
-  const usedCategories = Array.from(new Set(trip.stops.map((s) => s.category)))
+  // Categories actually present in scheduled stops for clean filter bar
+  const usedCategories = Array.from(
+    new Set(trip.stops.filter((s) => s.dayIndex >= 0).map((s) => s.category)),
+  )
 
   return (
     <div className="itinerary-layout view-enter">
-      {/* Left: Day rail (drag-drop targets) + category filter + timeline cards */}
+      {/* Left: Real Day tabs (drag-drop targets) + 想去清单 pool + calm timeline cards */}
       <div className="itinerary-panel">
         <div className="day-rail" role="tablist" aria-label="选择日程">
           <button
@@ -129,29 +129,7 @@ export function ItineraryView({
           >
             <span className="day-chip-num">ALL</span>
             <span className="day-chip-date">{t.allDays}</span>
-            <span className="day-chip-count">{trip.stops.length} 处</span>
-          </button>
-
-          <button
-            className={`day-chip ${activeDay === 'draft' ? 'active' : ''} ${
-              dragOverDay === 'draft' ? 'drop-over' : ''
-            }`}
-            onClick={() => onChangeDay('draft')}
-            onDragOver={(e) => {
-              e.preventDefault()
-              setDragOverDay('draft')
-            }}
-            onDragLeave={() => setDragOverDay(null)}
-            onDrop={(e) => {
-              e.preventDefault()
-              if (draggingId) onMoveStopToDay(draggingId, -1)
-              setDraggingId(null)
-              setDragOverDay(null)
-            }}
-          >
-            <span className="day-chip-num">DRAFT</span>
-            <span className="day-chip-date">待排期</span>
-            <span className="day-chip-count">{draftCount} 处</span>
+            <span className="day-chip-count">{trip.stops.filter((s) => s.dayIndex >= 0).length} 处</span>
           </button>
 
           {Array.from({ length: trip.days }).map((_, d) => {
@@ -189,6 +167,74 @@ export function ItineraryView({
           })}
         </div>
 
+        {/* Collected Places Pool (想去清单) — always visible when places are collected, drag straight into any Day tab */}
+        <div
+          className={`pool-tray ${dragOverDay === 'draft' ? 'drop-over' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragOverDay('draft')
+          }}
+          onDragLeave={() => setDragOverDay(null)}
+          onDrop={(e) => {
+            e.preventDefault()
+            if (draggingId) onMoveStopToDay(draggingId, -1)
+            setDraggingId(null)
+            setDragOverDay(null)
+          }}
+        >
+          <div className="pool-tray-head">
+            <span className="pool-tray-title">
+              想去清单 <span className="tabular-nums">({poolStops.length})</span>
+            </span>
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{ height: 26, padding: '0 8px', fontSize: 12 }}
+              onClick={() => onAddStop(-1)}
+            >
+              <Plus size={13} /> 收集地点
+            </button>
+          </div>
+          {poolStops.length === 0 ? (
+            <div className="pool-tray-empty">
+              在地图上点击或搜索「+」收集想去的地方，再拖进上方任意一天
+            </div>
+          ) : (
+            <div className="pool-chips">
+              {poolStops.map((p) => (
+                <div
+                  key={p.id}
+                  className="pool-chip"
+                  draggable
+                  onDragStart={() => setDraggingId(p.id)}
+                  onDragEnd={() => {
+                    setDraggingId(null)
+                    setDragOverDay(null)
+                  }}
+                  onClick={() => onEditStop(p)}
+                  title="拖到上方 Day 标签即可排入日程"
+                >
+                  <span
+                    className="day-color-dot"
+                    style={{ background: CATEGORY_META[p.category].color }}
+                  />
+                  <span className="pool-chip-title">{p.title}</span>
+                  <button
+                    type="button"
+                    className="pool-chip-add"
+                    title={`放入 Day ${currentDayForAdd + 1}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onMoveStopToDay(p.id, currentDayForAdd)
+                    }}
+                  >
+                    +D{currentDayForAdd + 1}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Category filter bar */}
         {usedCategories.length > 1 && (
           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 4 }}>
@@ -197,10 +243,10 @@ export function ItineraryView({
               style={{ cursor: 'pointer', padding: '4px 10px' }}
               onClick={() => setCatFilter('all')}
             >
-              全部类型 ({trip.stops.length})
+              全部 ({trip.stops.filter((s) => s.dayIndex >= 0).length})
             </button>
             {usedCategories.map((c) => {
-              const count = trip.stops.filter((s) => s.category === c).length
+              const count = trip.stops.filter((s) => s.dayIndex >= 0 && s.category === c).length
               return (
                 <button
                   key={c}
@@ -220,8 +266,10 @@ export function ItineraryView({
         )}
 
         <div className="itinerary-toolbar">
-          <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-            拖拽地点卡片到上方任意日期（或待排期）即可归类
+          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+            {activeDay === 'all' || activeDay === 'draft'
+              ? `已排日程 · ${trip.stops.filter((s) => s.dayIndex >= 0).length} 处`
+              : `Day ${activeDay + 1} · ${formatShortDate(addDays(trip.startDate, activeDay))}`}
           </div>
           <button
             className="btn btn-secondary btn-sm"
@@ -232,21 +280,21 @@ export function ItineraryView({
           </button>
         </div>
 
-        {trip.stops.length === 0 ? (
+        {trip.stops.filter((s) => s.dayIndex >= 0).length === 0 ? (
           <div className="empty-state">
-            <MapPin size={28} style={{ color: 'var(--accent-terracotta)' }} />
-            <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: 18 }}>
-              这份行程还是空白的
+            <MapPin size={26} style={{ color: 'var(--accent-terracotta)' }} />
+            <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: 17, fontWeight: 500 }}>
+              还没有排入具体日程
             </h3>
-            <p style={{ color: 'var(--ink-muted)', maxWidth: 320, fontSize: 13 }}>
-              在右侧地图直接搜索地点回车跳转，右键点击即可快速添加，稍后再慢慢安排顺序与时间。
+            <p style={{ color: 'var(--ink-muted)', maxWidth: 300, fontSize: 13 }}>
+              从上方「想去清单」拖入某一天，或在地图上直接挑选地点。
             </p>
             <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
               <button className="btn btn-primary btn-sm" onClick={onOpenImport}>
-                导入 Google Maps 地点
+                导入地点
               </button>
               <button className="btn btn-secondary btn-sm" onClick={() => onAddStop(0)}>
-                手动添加
+                添加第一站
               </button>
             </div>
           </div>
