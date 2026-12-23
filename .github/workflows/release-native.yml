@@ -1,0 +1,199 @@
+name: Release Native Apps (macOS · iOS · Android · Windows)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: native-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
+  VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+  VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+
+jobs:
+  # ─── 1. macOS Desktop App (Electron DMG / ZIP) ─────────────────────────
+  build-macos:
+    name: Build macOS (.dmg / .zip)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Electron packager
+        run: npm install --no-save electron electron-builder
+      - name: Package macOS app (unsigned)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac --config electron-builder.json --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-app
+          path: |
+            release-desktop/*.dmg
+            release-desktop/*.zip
+          if-no-files-found: error
+
+  # ─── 2. Windows Desktop App (Electron NSIS .exe) ───────────────────────
+  build-windows:
+    name: Build Windows (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Electron packager
+        run: npm install --no-save electron electron-builder
+      - name: Package Windows installer (unsigned)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win --config electron-builder.json --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-app
+          path: release-desktop/*.exe
+          if-no-files-found: error
+
+  # ─── 3. Android App (Capacitor APK) ────────────────────────────────────
+  build-android:
+    name: Build Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm run build
+      - name: Install Capacitor & sync Android project
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+      - name: Build Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../TravelBeaver-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-app
+          path: TravelBeaver-android.apk
+          if-no-files-found: error
+
+  # ─── 4. iOS App (Capacitor unsigned .ipa) ──────────────────────────────
+  build-ios:
+    name: Build iOS (unsigned .ipa)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install Capacitor & sync iOS project
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+      - name: Archive unsigned iOS app & package .ipa
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/App.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+          mkdir -p build/Payload
+          cp -r build/App.xcarchive/Products/Applications/App.app build/Payload/
+          cd build && zip -r ../TravelBeaver-ios-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-app
+          path: TravelBeaver-ios-unsigned.ipa
+          if-no-files-found: error
+
+  # ─── 5. Publish unified GitHub Release ─────────────────────────────────
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-macos, build-windows, build-android, build-ios]
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create / update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: 海狸旅行 TravelBeaver ${{ steps.meta.outputs.tag }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## 海狸旅行 TravelBeaver ${{ steps.meta.outputs.tag }}
+
+            全平台客户端安装包（由 GitHub Actions 自动构建）：
+
+            - **macOS**：`TravelBeaver-macos-arm64.dmg`（Apple Silicon） / `TravelBeaver-macos-x64.dmg`（Intel）
+            - **Windows**：`TravelBeaver-windows-x64.exe`（NSIS 安装器）
+            - **Android**：`TravelBeaver-android.apk`（可直接安装）
+            - **iOS**：`TravelBeaver-ios-unsigned.ipa`（未签名包，可通过 AltStore / Sideloadly / 自签证书侧载）
+
+            > 注：桌面与移动端均为未签名版本；macOS 首次打开可在「系统设置 → 隐私与安全性」中点击「仍要打开」，Windows 可在 SmartScreen 提示中点击「更多信息 → 仍要运行」。
+          files: |
+            release-assets/*.dmg
+            release-assets/*.zip
+            release-assets/*.exe
+            release-assets/*.apk
+            release-assets/*.ipa

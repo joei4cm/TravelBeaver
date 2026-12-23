@@ -9,12 +9,12 @@ const config = {
   plugins: {
     SplashScreen: {
       launchShowDuration: 1200,
-      backgroundColor: '#F6F2EA',
+      backgroundColor: '#F4F6F5',
       showSpinner: false,
     },
     StatusBar: {
-      style: 'LIGHT',
-      backgroundColor: '#F6F2EA',
+      style: 'DARK',
+      backgroundColor: '#F4F6F5',
     },
   },
 }
