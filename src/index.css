@@ -2130,7 +2130,6 @@ img {
   .header-left {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
     gap: 8px;
   }
   .header-right {
@@ -2177,7 +2176,17 @@ img {
   .trip-switcher {
     min-width: 0;
     flex: 1;
-    overflow: hidden;
+  }
+  .trip-menu {
+    position: fixed;
+    top: 64px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: 380px;
+    max-height: 70vh;
+    overflow-y: auto;
+    z-index: 900;
   }
   .trip-switcher-btn {
     width: 100%;
