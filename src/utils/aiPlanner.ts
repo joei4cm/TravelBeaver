@@ -1,0 +1,591 @@
+import type { ExplorePlace, PlaceCategory, TravelStop, Trip } from '../types/travel'
+import { searchGeocodeNominatim } from './explore'
+import { loadGoogleMapsApiKey, searchGooglePlacesLive } from './googleMapsApi'
+
+export type AiProviderId = 'deepseek' | 'gemini' | 'openai' | 'qwen' | 'kimi' | 'custom'
+
+export interface AiProviderPreset {
+  id: AiProviderId
+  label: string
+  baseUrl: string
+  defaultModel: string
+  hint: string
+}
+
+export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com',
+    defaultModel: 'deepseek-chat',
+    hint: '性价比极高，中文旅行规划表现优秀',
+  },
+  {
+    id: 'gemini',
+    label: 'Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    defaultModel: 'gemini-2.5-flash',
+    hint: '速度快、逻辑清晰，支持 OpenAI 兼容端点',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+    hint: '结构化规划稳定',
+  },
+  {
+    id: 'qwen',
+    label: '通义千问',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    defaultModel: 'qwen-plus',
+    hint: '国内访问快，中文地名理解准',
+  },
+  {
+    id: 'kimi',
+    label: 'Kimi',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    defaultModel: 'moonshot-v1-8k',
+    hint: '长对话行程梳理友好',
+  },
+  {
+    id: 'custom',
+    label: '自定义',
+    baseUrl: '',
+    defaultModel: '',
+    hint: '任意兼容 OpenAI /chat/completions 的 HTTPS 服务',
+  },
+]
+
+export interface AiConfigState {
+  configured: boolean
+  provider: AiProviderId
+  baseUrl: string
+  model: string
+  hasApiKey: boolean
+  apiKeyMasked?: string
+  storageMode: 'cloud' | 'local' | 'none'
+}
+
+const LOCAL_AI_KEY = 'travelbeaver_ai_local_cfg_v1'
+const API_BASE = (import.meta.env.VITE_API_BASE_URL?.trim() || '').replace(/\/+$/, '')
+
+function getAuthToken(): string {
+  try {
+    return localStorage.getItem('travelbeaver_cloud_token') || ''
+  } catch {
+    return ''
+  }
+}
+
+export function isCloudAiReady(): boolean {
+  return Boolean(API_BASE)
+}
+
+export function loadLocalAiConfig(): {
+  provider: AiProviderId
+  baseUrl: string
+  model: string
+  apiKey: string
+} | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_AI_KEY)
+    if (!raw) return null
+    const p = JSON.parse(raw)
+    if (!p?.baseUrl || !p?.model) return null
+    return {
+      provider: (p.provider as AiProviderId) || 'custom',
+      baseUrl: String(p.baseUrl),
+      model: String(p.model),
+      apiKey: String(p.apiKey || ''),
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function fetchAiConfigStatus(): Promise<AiConfigState> {
+  const token = getAuthToken()
+  if (API_BASE && token) {
+    try {
+      const res = await fetch(`${API_BASE}/api/ai/config`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (res.ok) {
+        const d = await res.json()
+        if (d?.configured) {
+          return {
+            configured: true,
+            provider: (d.provider as AiProviderId) || 'custom',
+            baseUrl: d.baseUrl || '',
+            model: d.model || '',
+            hasApiKey: Boolean(d.hasApiKey),
+            apiKeyMasked: d.apiKeyMasked || '',
+            storageMode: 'cloud',
+          }
+        }
+      }
+    } catch {
+      // fall through to local check
+    }
+  }
+
+  const local = loadLocalAiConfig()
+  if (local && local.apiKey) {
+    const k = local.apiKey
+    return {
+      configured: true,
+      provider: local.provider,
+      baseUrl: local.baseUrl,
+      model: local.model,
+      hasApiKey: true,
+      apiKeyMasked: k.length > 8 ? `${k.slice(0, 4)}••••${k.slice(-4)}` : '••••••••',
+      storageMode: 'local',
+    }
+  }
+
+  return {
+    configured: false,
+    provider: 'deepseek',
+    baseUrl: AI_PROVIDER_PRESETS[0].baseUrl,
+    model: AI_PROVIDER_PRESETS[0].defaultModel,
+    hasApiKey: false,
+    storageMode: 'none',
+  }
+}
+
+export async function saveAiConfig(input: {
+  provider: AiProviderId
+  baseUrl: string
+  model: string
+  apiKey: string
+}): Promise<AiConfigState> {
+  const token = getAuthToken()
+  if (API_BASE && token) {
+    const res = await fetch(`${API_BASE}/api/ai/config`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(input),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data?.error || '保存云端配置失败')
+    // Clear any leftover plaintext local key once safely stored encrypted in D1
+    localStorage.removeItem(LOCAL_AI_KEY)
+    return {
+      configured: true,
+      provider: (data.provider as AiProviderId) || input.provider,
+      baseUrl: data.baseUrl || input.baseUrl,
+      model: data.model || input.model,
+      hasApiKey: true,
+      apiKeyMasked: data.apiKeyMasked || '••••••••',
+      storageMode: 'cloud',
+    }
+  }
+
+  // Not logged in to cloud yet — store locally and still proxy requests via Worker
+  if (!input.apiKey.trim()) {
+    throw new Error('请填写 API Key')
+  }
+  localStorage.setItem(LOCAL_AI_KEY, JSON.stringify(input))
+  const k = input.apiKey.trim()
+  return {
+    configured: true,
+    provider: input.provider,
+    baseUrl: input.baseUrl.trim(),
+    model: input.model.trim(),
+    hasApiKey: true,
+    apiKeyMasked: k.length > 8 ? `${k.slice(0, 4)}••••${k.slice(-4)}` : '••••••••',
+    storageMode: 'local',
+  }
+}
+
+export async function deleteAiConfig(): Promise<void> {
+  localStorage.removeItem(LOCAL_AI_KEY)
+  const token = getAuthToken()
+  if (API_BASE && token) {
+    await fetch(`${API_BASE}/api/ai/config`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {})
+  }
+}
+
+async function callLlmViaWorker(
+  messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
+  options?: { json?: boolean; temperature?: number; maxTokens?: number },
+): Promise<string> {
+  if (!API_BASE) {
+    throw new Error('未配置后端代理地址（VITE_API_BASE_URL）')
+  }
+  const token = getAuthToken()
+  const local = loadLocalAiConfig()
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const body: Record<string, unknown> = {
+    messages,
+    temperature: options?.temperature ?? 0.35,
+    maxTokens: options?.maxTokens ?? 2400,
+  }
+  if (options?.json) body.responseFormat = 'json_object'
+  // Only send inlineConfig when user is not logged into cloud (or has a local override)
+  if (!token && local?.apiKey) {
+    body.inlineConfig = local
+  } else if (token && local?.apiKey) {
+    // Cloud config takes priority on Worker side unless missing
+    body.inlineConfig = local
+  }
+
+  const res = await fetch(`${API_BASE}/api/ai/chat`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data?.error || `模型代理请求失败 (${res.status})`)
+  }
+  return String(data?.content || '')
+}
+
+function safeParseJson<T>(raw: string): T | null {
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/)
+    if (fenced) {
+      try {
+        return JSON.parse(fenced[1]) as T
+      } catch {
+        return null
+      }
+    }
+    const obj = raw.match(/\{[\s\S]*\}/)
+    if (obj) {
+      try {
+        return JSON.parse(obj[0]) as T
+      } catch {
+        return null
+      }
+    }
+    return null
+  }
+}
+
+export type AiPlanChange =
+  | {
+      type: 'add_stop'
+      dayIndex: number
+      startTime: string
+      durationMinutes: number
+      notes?: string
+      place: ExplorePlace
+    }
+  | {
+      type: 'move_stop'
+      stopId: string
+      title: string
+      targetDayIndex: number
+      startTime?: string
+    }
+  | {
+      type: 'remove_stop'
+      stopId: string
+      title: string
+    }
+
+export interface AiPlanResult {
+  reply: string
+  action: 'create_trip' | 'update_trip' | 'none'
+  searchedPlacesCount: number
+  newTrip?: Trip
+  changes?: AiPlanChange[]
+}
+
+export async function runGroundedAiPlanner(
+  userPrompt: string,
+  activeTrip: Trip,
+  onProgress?: (stage: string) => void,
+): Promise<AiPlanResult> {
+  // ── Stage 1: Ask LLM what real-world places/queries to search ──
+  onProgress?.('正在理解需求并规划实时检索词…')
+  const stage1Sys = `你是海狸旅行的规划助手。请分析用户请求并返回 JSON：
+{
+  "intent": "create_trip" | "update_trip" | "answer",
+  "searchQueries": ["关键词1", "关键词2", ...]
+}
+规则：
+1. 如果用户想新建行程，intent 为 "create_trip"，给出 3~6 个具体城市+地标/美食/景点搜索词（如 "东京 浅草寺"、"东京 咖啡"）。
+2. 如果用户想向现有行程加餐厅/景点或优化，intent 为 "update_trip"，只给需要联网查的新地点搜索词（若只是重排已有地点，可留空数组 []）。
+3. 仅返回合法 JSON，不要多余文字。`
+
+  const stage1Raw = await callLlmViaWorker(
+    [
+      { role: 'system', content: stage1Sys },
+      {
+        role: 'user',
+        content: `当前行程：「${activeTrip.title}」（${activeTrip.region}，${activeTrip.startDate} 起共 ${activeTrip.days} 天，已有 ${activeTrip.stops.length} 个节点）。\n用户请求：${userPrompt}`,
+      },
+    ],
+    { json: true, temperature: 0.2, maxTokens: 400 },
+  )
+
+  const planMeta = safeParseJson<{
+    intent?: 'create_trip' | 'update_trip' | 'answer'
+    searchQueries?: string[]
+  }>(stage1Raw) || { intent: 'update_trip', searchQueries: [] }
+
+  // ── Stage 2: Execute live Google Places (fallback: Nominatim) searches ──
+  const queries = (planMeta.searchQueries || []).filter(Boolean).slice(0, 6)
+  const verifiedPlaces: ExplorePlace[] = []
+  const seenKey = new Set<string>()
+
+  if (queries.length > 0) {
+    onProgress?.(`正在联网检索真实地点（${queries.length} 组）…`)
+    const gKey = loadGoogleMapsApiKey()
+    const results = await Promise.all(
+      queries.map(async (q) => {
+        if (gKey) {
+          const g = await searchGooglePlacesLive(q, undefined, undefined, gKey, 0)
+          if (g.length > 0) return g.slice(0, 4)
+        }
+        const n = await searchGeocodeNominatim(q)
+        return n.slice(0, 3).map((h, i) => ({
+          id: `osm-${Date.now()}-${i}`,
+          title: h.title,
+          subtitle: h.subtitle,
+          category: 'sight' as PlaceCategory,
+          lat: h.lat,
+          lng: h.lng,
+          address: h.subtitle,
+          audiences: ['solo', 'couple'] as ExplorePlace['audiences'],
+          notes: h.subtitle || '',
+          source: 'osm_live' as const,
+        }))
+      }),
+    )
+    for (const list of results) {
+      for (const p of list) {
+        const k = `${p.title}|${p.lat.toFixed(3)}|${p.lng.toFixed(3)}`
+        if (seenKey.has(k)) continue
+        seenKey.add(k)
+        verifiedPlaces.push(p)
+      }
+    }
+  }
+
+  // Build indexed reference map so LLM can ONLY pick verified real places (never hallucinate coords!)
+  const placeMap = new Map<string, ExplorePlace>()
+  const placeCatalog = verifiedPlaces.slice(0, 20).map((p, idx) => {
+    const ref = `P${idx + 1}`
+    placeMap.set(ref, p)
+    return {
+      ref,
+      title: p.title,
+      category: p.category,
+      rating: p.rating,
+      address: p.address,
+    }
+  })
+
+  const compactStops = activeTrip.stops.map((s) => ({
+    id: s.id,
+    dayIndex: s.dayIndex,
+    startTime: s.startTime,
+    title: s.title,
+    category: s.category,
+    lat: Number(s.lat.toFixed(4)),
+    lng: Number(s.lng.toFixed(4)),
+  }))
+
+  // ── Stage 3: Ask LLM to produce structured grounded action plan ──
+  onProgress?.('正在结合真实地点与坐标编排方案…')
+  const stage2Sys = `你是海狸旅行的资深行程规划师。你必须**只使用**提供的真实地点清单（ref 如 "P1"）来新增地点，严禁编造经纬度或不存在的店铺。
+请严格返回以下 JSON 格式之一：
+
+若新建行程：
+{
+  "action": "create_trip",
+  "reply": "简明中文说明你的规划思路（2-4句）",
+  "trip": {
+    "title": "标题",
+    "subtitle": "一句话简介",
+    "region": "目的地城市",
+    "startDate": "YYYY-MM-DD",
+    "days": 4,
+    "currency": "JPY",
+    "stops": [
+      { "placeRef": "P1", "dayIndex": 0, "startTime": "09:30", "durationMinutes": 90, "notes": "推荐理由" }
+    ]
+  }
+}
+
+若调整现有行程：
+{
+  "action": "update_trip",
+  "reply": "简明中文说明做了哪些调整（2-4句）",
+  "changes": [
+    { "type": "add_stop", "placeRef": "P1", "dayIndex": 1, "startTime": "12:00", "durationMinutes": 75, "notes": "推荐理由" },
+    { "type": "move_stop", "stopId": "已有stop的id", "targetDayIndex": 2, "startTime": "15:00" },
+    { "type": "remove_stop", "stopId": "已有stop的id" }
+  ]
+}
+
+若仅回答问题无需改动：
+{ "action": "none", "reply": "中文回复" }`
+
+  const stage2Raw = await callLlmViaWorker(
+    [
+      { role: 'system', content: stage2Sys },
+      {
+        role: 'user',
+        content: JSON.stringify({
+          userRequest: userPrompt,
+          currentTrip: {
+            title: activeTrip.title,
+            region: activeTrip.region,
+            startDate: activeTrip.startDate,
+            days: activeTrip.days,
+            stops: compactStops,
+          },
+          verifiedPlaces: placeCatalog,
+        }),
+      },
+    ],
+    { json: true, temperature: 0.35, maxTokens: 2600 },
+  )
+
+  const parsed = safeParseJson<{
+    action?: 'create_trip' | 'update_trip' | 'none'
+    reply?: string
+    trip?: {
+      title?: string
+      subtitle?: string
+      region?: string
+      startDate?: string
+      days?: number
+      currency?: string
+      stops?: {
+        placeRef: string
+        dayIndex: number
+        startTime?: string
+        durationMinutes?: number
+        notes?: string
+      }[]
+    }
+    changes?: {
+      type: 'add_stop' | 'move_stop' | 'remove_stop'
+      placeRef?: string
+      stopId?: string
+      dayIndex?: number
+      targetDayIndex?: number
+      startTime?: string
+      durationMinutes?: number
+      notes?: string
+    }[]
+  }>(stage2Raw)
+
+  if (!parsed) {
+    return {
+      reply: stage2Raw || '模型未返回有效方案，请换种说法再试一次。',
+      action: 'none',
+      searchedPlacesCount: verifiedPlaces.length,
+    }
+  }
+
+  // ── Stage 4: Resolve every placeRef back to real verified Google Places / OSM coords ──
+  if (parsed.action === 'create_trip' && parsed.trip) {
+    const resolvedStops: TravelStop[] = []
+    ;(parsed.trip.stops || []).forEach((s, idx) => {
+      const real = placeMap.get(s.placeRef)
+      if (!real) return
+      resolvedStops.push({
+        id: `ai-${Date.now().toString(36)}-${idx}`,
+        dayIndex: Math.max(0, Number(s.dayIndex) || 0),
+        order: idx,
+        title: real.title,
+        subtitle: real.subtitle,
+        category: real.category,
+        status: 'planned',
+        lat: real.lat,
+        lng: real.lng,
+        address: real.address,
+        startTime: s.startTime || '10:00',
+        durationMinutes: Number(s.durationMinutes) || 90,
+        notes: s.notes || real.notes,
+        source: 'google_maps',
+      })
+    })
+    const newTrip: Trip = {
+      id: `trip-ai-${Date.now().toString(36)}`,
+      title: parsed.trip.title || 'AI 定制行程',
+      subtitle: parsed.trip.subtitle || '基于实时地图数据生成的定制路线。',
+      region: parsed.trip.region || activeTrip.region,
+      startDate: parsed.trip.startDate || activeTrip.startDate,
+      days: Math.max(1, Math.min(30, Number(parsed.trip.days) || 4)),
+      currency: parsed.trip.currency || activeTrip.currency || 'CNY',
+      travelers: activeTrip.travelers || 2,
+      coverImage: './images/paris-cover.jpg',
+      tags: ['AI 规划'],
+      stops: resolvedStops,
+      updatedAt: new Date().toISOString(),
+    }
+    return {
+      reply: parsed.reply || `已为你规划好「${newTrip.title}」，共 ${resolvedStops.length} 个真实地点。`,
+      action: 'create_trip',
+      searchedPlacesCount: verifiedPlaces.length,
+      newTrip,
+    }
+  }
+
+  if (parsed.action === 'update_trip' && Array.isArray(parsed.changes)) {
+    const resolvedChanges: AiPlanChange[] = []
+    for (const ch of parsed.changes) {
+      if (ch.type === 'add_stop' && ch.placeRef) {
+        const real = placeMap.get(ch.placeRef)
+        if (!real) continue
+        resolvedChanges.push({
+          type: 'add_stop',
+          dayIndex: typeof ch.dayIndex === 'number' ? ch.dayIndex : -1,
+          startTime: ch.startTime || '12:00',
+          durationMinutes: Number(ch.durationMinutes) || 75,
+          notes: ch.notes,
+          place: real,
+        })
+      } else if (ch.type === 'move_stop' && ch.stopId) {
+        const existing = activeTrip.stops.find((s) => s.id === ch.stopId)
+        if (!existing) continue
+        resolvedChanges.push({
+          type: 'move_stop',
+          stopId: ch.stopId,
+          title: existing.title,
+          targetDayIndex: typeof ch.targetDayIndex === 'number' ? ch.targetDayIndex : existing.dayIndex,
+          startTime: ch.startTime,
+        })
+      } else if (ch.type === 'remove_stop' && ch.stopId) {
+        const existing = activeTrip.stops.find((s) => s.id === ch.stopId)
+        if (!existing) continue
+        resolvedChanges.push({
+          type: 'remove_stop',
+          stopId: ch.stopId,
+          title: existing.title,
+        })
+      }
+    }
+    return {
+      reply: parsed.reply || '已生成行程调整建议，确认后即可应用。',
+      action: resolvedChanges.length > 0 ? 'update_trip' : 'none',
+      searchedPlacesCount: verifiedPlaces.length,
+      changes: resolvedChanges,
+    }
+  }
+
+  return {
+    reply: parsed.reply || '已完成分析。',
+    action: 'none',
+    searchedPlacesCount: verifiedPlaces.length,
+  }
+}

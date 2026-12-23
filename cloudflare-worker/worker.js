@@ -379,6 +379,113 @@ export default {
       )
     }
 
+    // ─── AI LLM Proxy (POST /api/ai/chat) ───────────────────────────
+    // Proxies OpenAI-compatible /chat/completions calls server-side to avoid browser CORS.
+    // Logged-in users use their AES-256-GCM encrypted config stored in D1; guests may pass inlineConfig transiently.
+    if (url.pathname === '/api/ai/chat' && request.method === 'POST') {
+      let body
+      try {
+        body = await request.json()
+      } catch {
+        return jsonResponse({ error: '请求体不是有效的 JSON' }, allowedOrigin, 400)
+      }
+
+      let cfg = null
+      if (body?.inlineConfig?.apiKey && body?.inlineConfig?.baseUrl && body?.inlineConfig?.model) {
+        cfg = {
+          baseUrl: String(body.inlineConfig.baseUrl).trim(),
+          model: String(body.inlineConfig.model).trim(),
+          apiKey: String(body.inlineConfig.apiKey).trim(),
+        }
+      } else if (currentUser && env.DB) {
+        await env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS user_ai_configs (
+             user_id TEXT PRIMARY KEY,
+             encrypted_config TEXT NOT NULL,
+             updated_at TEXT NOT NULL
+           )`,
+        ).run()
+        const row = await env.DB
+          .prepare('SELECT encrypted_config FROM user_ai_configs WHERE user_id = ?')
+          .bind(currentUser.id)
+          .first()
+        if (row?.encrypted_config) {
+          const decrypted = await decryptText(row.encrypted_config, encKey)
+          cfg = JSON.parse(decrypted)
+        }
+      }
+
+      if (!cfg?.apiKey || !cfg?.baseUrl || !cfg?.model) {
+        return jsonResponse(
+          { error: '尚未配置大模型 API Key，请先在「设置 → AI 模型配置」中填写。' },
+          allowedOrigin,
+          400,
+        )
+      }
+
+      const normalizedBase = cfg.baseUrl.replace(/\/+$/, '')
+      const endpoint = normalizedBase.endsWith('/chat/completions')
+        ? normalizedBase
+        : `${normalizedBase}/chat/completions`
+
+      if (!/^https:\/\/[a-zA-Z0-9.-]+/.test(endpoint)) {
+        return jsonResponse({ error: 'Base URL 必须以 https:// 开头' }, allowedOrigin, 400)
+      }
+
+      const messages = Array.isArray(body?.messages) ? body.messages : []
+      if (!messages.length) {
+        return jsonResponse({ error: 'messages 不能为空' }, allowedOrigin, 400)
+      }
+
+      const payload = {
+        model: cfg.model,
+        messages,
+        temperature: typeof body?.temperature === 'number' ? body.temperature : 0.4,
+        max_tokens: typeof body?.maxTokens === 'number' ? body.maxTokens : 2200,
+      }
+      if (body?.responseFormat === 'json_object') {
+        payload.response_format = { type: 'json_object' }
+      }
+
+      try {
+        const upstream = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cfg.apiKey}`,
+          },
+          body: JSON.stringify(payload),
+        })
+        const rawText = await upstream.text()
+        if (!upstream.ok) {
+          let errMsg = `模型接口返回 ${upstream.status}`
+          try {
+            const parsedErr = JSON.parse(rawText)
+            errMsg = parsedErr?.error?.message || parsedErr?.message || errMsg
+          } catch {
+            // keep default errMsg
+          }
+          return jsonResponse({ error: errMsg, status: upstream.status }, allowedOrigin, 502)
+        }
+        const data = JSON.parse(rawText)
+        const content = data?.choices?.[0]?.message?.content || ''
+        return jsonResponse(
+          {
+            content,
+            model: data?.model || cfg.model,
+            usage: data?.usage || null,
+          },
+          allowedOrigin,
+        )
+      } catch (err) {
+        return jsonResponse(
+          { error: `请求模型服务失败：${err?.message || '网络异常'}` },
+          allowedOrigin,
+          502,
+        )
+      }
+    }
+
     if (!currentUser) {
       return jsonResponse({ error: 'Unauthorized' }, allowedOrigin, 401)
     }
@@ -680,6 +787,108 @@ export default {
       if (env.PHOTOS) await env.PHOTOS.delete(row.r2_key).catch(() => {})
       await env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(photoId).run()
       return jsonResponse({ ok: true }, allowedOrigin)
+    }
+
+    // ─── Encrypted User AI Model Config (GET/PUT/DELETE /api/ai/config) ───
+    if (url.pathname === '/api/ai/config') {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS user_ai_configs (
+           user_id TEXT PRIMARY KEY,
+           encrypted_config TEXT NOT NULL,
+           updated_at TEXT NOT NULL
+         )`,
+      ).run()
+
+      if (request.method === 'GET') {
+        const row = await env.DB
+          .prepare('SELECT encrypted_config, updated_at FROM user_ai_configs WHERE user_id = ?')
+          .bind(currentUser.id)
+          .first()
+        if (!row?.encrypted_config) {
+          return jsonResponse({ configured: false }, allowedOrigin)
+        }
+        try {
+          const parsed = JSON.parse(await decryptText(row.encrypted_config, encKey))
+          const rawKey = String(parsed.apiKey || '')
+          const masked =
+            rawKey.length > 8
+              ? `${rawKey.slice(0, 4)}••••${rawKey.slice(-4)}`
+              : rawKey
+                ? '••••••••'
+                : ''
+          return jsonResponse(
+            {
+              configured: Boolean(parsed.apiKey && parsed.baseUrl && parsed.model),
+              provider: parsed.provider || 'custom',
+              baseUrl: parsed.baseUrl || '',
+              model: parsed.model || '',
+              hasApiKey: Boolean(rawKey),
+              apiKeyMasked: masked,
+              updatedAt: row.updated_at,
+            },
+            allowedOrigin,
+          )
+        } catch {
+          return jsonResponse({ configured: false }, allowedOrigin)
+        }
+      }
+
+      if (request.method === 'PUT') {
+        const body = await request.json()
+        let existingKey = ''
+        const existingRow = await env.DB
+          .prepare('SELECT encrypted_config FROM user_ai_configs WHERE user_id = ?')
+          .bind(currentUser.id)
+          .first()
+        if (existingRow?.encrypted_config) {
+          try {
+            const old = JSON.parse(await decryptText(existingRow.encrypted_config, encKey))
+            existingKey = String(old.apiKey || '')
+          } catch {
+            // ignore corrupted previous config
+          }
+        }
+        const nextCfg = {
+          provider: String(body?.provider || 'custom'),
+          baseUrl: String(body?.baseUrl || '').trim(),
+          model: String(body?.model || '').trim(),
+          apiKey: body?.apiKey ? String(body.apiKey).trim() : existingKey,
+        }
+        if (!nextCfg.baseUrl || !nextCfg.model || !nextCfg.apiKey) {
+          return jsonResponse({ error: '请完整填写 Base URL、模型名称与 API Key' }, allowedOrigin, 400)
+        }
+        const encrypted = await encryptText(JSON.stringify(nextCfg), encKey)
+        const now = new Date().toISOString()
+        await env.DB
+          .prepare(
+            `INSERT INTO user_ai_configs (user_id, encrypted_config, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET
+               encrypted_config = excluded.encrypted_config,
+               updated_at = excluded.updated_at`,
+          )
+          .bind(currentUser.id, encrypted, now)
+          .run()
+        const rawKey = nextCfg.apiKey
+        return jsonResponse(
+          {
+            ok: true,
+            configured: true,
+            provider: nextCfg.provider,
+            baseUrl: nextCfg.baseUrl,
+            model: nextCfg.model,
+            hasApiKey: true,
+            apiKeyMasked: rawKey.length > 8 ? `${rawKey.slice(0, 4)}••••${rawKey.slice(-4)}` : '••••••••',
+            updatedAt: now,
+          },
+          allowedOrigin,
+        )
+      }
+
+      if (request.method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM user_ai_configs WHERE user_id = ?').bind(currentUser.id).run()
+        return jsonResponse({ ok: true, configured: false }, allowedOrigin)
+      }
     }
 
     return new Response('Not Found', { status: 404, headers: corsHeaders(allowedOrigin) })

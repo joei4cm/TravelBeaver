@@ -51,3 +51,9 @@ CREATE TABLE IF NOT EXISTS photos (
 CREATE INDEX IF NOT EXISTS idx_trip_members_user ON trip_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_share_links_trip ON share_links(trip_id);
 CREATE INDEX IF NOT EXISTS idx_photos_trip ON photos(trip_id);
+
+CREATE TABLE IF NOT EXISTS user_ai_configs (
+  user_id TEXT PRIMARY KEY,
+  encrypted_config TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

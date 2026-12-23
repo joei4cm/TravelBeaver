@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Calendar, CheckCircle2, MapPin, Users } from 'lucide-react'
+import { AiAssistantDrawer } from './components/AiAssistantDrawer'
 import { AuthModal } from './components/AuthModal'
 import { ExploreView } from './components/ExploreView'
 import { Header } from './components/Header'
@@ -708,6 +709,63 @@ export default function App() {
           notify('已重置为精选示例行程', 'info')
         }}
       />
+
+      {activeTrip && (
+        <AiAssistantDrawer
+          activeTrip={activeTrip}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onCreateTrip={(newTrip) => {
+            setTrips((prev) => [newTrip, ...prev])
+            setActiveTripId(newTrip.id)
+            setActiveDay('all')
+            setActiveView('itinerary')
+            notify(`已创建并切换至「${newTrip.title}」`, 'success')
+            if (isCloudEnabled() && user?.mode === 'oauth') {
+              upsertCloudTrip(newTrip).catch(() => {})
+            }
+          }}
+          onApplyChanges={(changes) => {
+            updateActiveTrip((trip) => {
+              let stops = [...trip.stops]
+              for (const ch of changes) {
+                if (ch.type === 'add_stop') {
+                  const newStop: TravelStop = {
+                    id: `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                    dayIndex: ch.dayIndex,
+                    order: stops.filter((s) => s.dayIndex === ch.dayIndex).length,
+                    title: ch.place.title,
+                    subtitle: ch.place.subtitle,
+                    category: ch.place.category,
+                    status: 'planned',
+                    lat: ch.place.lat,
+                    lng: ch.place.lng,
+                    address: ch.place.address,
+                    startTime: ch.startTime,
+                    durationMinutes: ch.durationMinutes,
+                    notes: ch.notes || ch.place.notes,
+                    source: 'google_maps',
+                  }
+                  stops.push(newStop)
+                } else if (ch.type === 'move_stop') {
+                  stops = stops.map((s) =>
+                    s.id === ch.stopId
+                      ? {
+                          ...s,
+                          dayIndex: ch.targetDayIndex,
+                          startTime: ch.startTime || s.startTime,
+                        }
+                      : s,
+                  )
+                } else if (ch.type === 'remove_stop') {
+                  stops = stops.filter((s) => s.id !== ch.stopId)
+                }
+              }
+              return { ...trip, stops, updatedAt: new Date().toISOString() }
+            })
+            notify(`已应用 ${changes.length} 项 AI 规划变更`, 'success')
+          }}
+        />
+      )}
 
       {/* Toasts */}
       {toasts.length > 0 && (
