@@ -40,16 +40,38 @@ export function saveAuthConfig(cfg: AuthConfig): void {
   localStorage.setItem(KEY_AUTH_CFG, JSON.stringify(cfg))
 }
 
+const KEY_HOKKAIDO_V2 = 'travelbeaver_seed_hokkaido_v2'
+
 export function loadUserTrips(userId: string): Trip[] {
   try {
     const raw = localStorage.getItem(`${KEY_TRIPS_PREFIX}${userId}`)
     if (!raw) return structuredClone(SEED_TRIPS)
     const parsed = JSON.parse(raw) as Trip[]
     if (!Array.isArray(parsed) || parsed.length === 0) return structuredClone(SEED_TRIPS)
-    // Ensure newly added seeded trips (e.g. Osaka · Hokkaido 2027) appear for existing users without wiping edits
-    const existingIds = new Set(parsed.map((t) => t.id))
-    const newSeed = SEED_TRIPS.filter((t) => t.id === 'trip-osaka-hokkaido-2027' && !existingIds.has(t.id))
-    return newSeed.length > 0 ? [...structuredClone(newSeed), ...parsed] : parsed
+
+    let next = parsed
+    const seedOsakaHokkaido = SEED_TRIPS.find((t) => t.id === 'trip-osaka-hokkaido-2027')
+    if (seedOsakaHokkaido) {
+      const hasTrip = next.some((t) => t.id === seedOsakaHokkaido.id)
+      if (!hasTrip) {
+        next = [structuredClone(seedOsakaHokkaido), ...next]
+        localStorage.setItem(KEY_HOKKAIDO_V2, '1')
+      } else if (!localStorage.getItem(KEY_HOKKAIDO_V2)) {
+        // One-time refresh of the Hokkaido portion (dayIndex >= 3) while keeping Osaka & all other trips intact
+        const hkStops = seedOsakaHokkaido.stops.filter((s) => s.dayIndex >= 3)
+        next = next.map((t) => {
+          if (t.id !== seedOsakaHokkaido.id) return t
+          const keptStops = t.stops.filter((s) => s.dayIndex < 3)
+          return {
+            ...t,
+            stops: [...keptStops, ...structuredClone(hkStops)],
+            updatedAt: new Date().toISOString(),
+          }
+        })
+        localStorage.setItem(KEY_HOKKAIDO_V2, '1')
+      }
+    }
+    return next
   } catch {
     return structuredClone(SEED_TRIPS)
   }
