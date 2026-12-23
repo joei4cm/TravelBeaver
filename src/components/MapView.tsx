@@ -5,17 +5,20 @@ import {
   Flag,
   MapPinPlus,
   Navigation,
+  Star,
   Trash2,
   X,
 } from 'lucide-react'
 import type {
   ExplorePlace,
   MapEngine,
+  PlaceCategory,
   RouteResult,
   TravelMode,
   TravelStop,
 } from '../types/travel'
 import { CATEGORY_META, getDayColor } from '../utils/format'
+import { searchNearbyGooglePlaces } from '../utils/googleMapsApi'
 import {
   buildGoogleMapsDirectionsUrl,
   fetchRoadRoute,
@@ -50,6 +53,10 @@ interface CoordPoint {
   lng: number
   label?: string
   address?: string
+  category?: PlaceCategory
+  rating?: number
+  loading?: boolean
+  nearby?: ExplorePlace[]
 }
 
 interface ContextMenuState {
@@ -72,21 +79,73 @@ const TILE_CONFIG: Record<MapEngine, { url: string; attribution: string; maxZoom
   },
 }
 
-async function reverseGeocode(lat: number, lng: number): Promise<{ title: string; address: string }> {
+function inferCategoryFromOsm(data: { class?: string; type?: string }): PlaceCategory {
+  const c = data.class || ''
+  const t = data.type || ''
+  if (/museum|gallery/.test(t)) return 'museum'
+  if (/cafe|coffee|tea|bakery/.test(t)) return 'cafe'
+  if (c === 'amenity' && /restaurant|fast_food|bar|pub|food_court/.test(t)) return 'food'
+  if (c === 'leisure' || /park|garden|viewpoint|nature|beach/.test(t)) return 'nature'
+  if (c === 'shop' || /mall|department_store|books/.test(t)) return 'shop'
+  if (/hotel|hostel|guest_house|resort/.test(t)) return 'stay'
+  if (/station|subway|tram|bus_stop|airport|ferry/.test(t)) return 'transit'
+  return 'sight'
+}
+
+async function reverseGeocode(
+  lat: number,
+  lng: number,
+): Promise<{
+  title: string
+  address: string
+  category?: PlaceCategory
+  rating?: number
+  lat: number
+  lng: number
+  nearby: ExplorePlace[]
+}> {
+  // 1. Prefer Google Places Nearby Search to snap directly onto real POIs (attractions, restaurants, stations)
+  const gNearby = await searchNearbyGooglePlaces(lat, lng, 90)
+  if (gNearby.length > 0) {
+    const top = gNearby[0]
+    return {
+      title: top.title,
+      address: top.address || top.subtitle || '',
+      category: top.category,
+      rating: top.rating,
+      lat: top.lat,
+      lng: top.lng,
+      nearby: gNearby,
+    }
+  }
+
+  // 2. Fallback: Nominatim with namedetails=1 to prefer real POI names over street/house numbers
   try {
     const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=17`,
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&namedetails=1&addressdetails=1`,
       { headers: { 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' } },
     )
     if (!res.ok) throw new Error('rev failed')
     const data = await res.json()
     const addr = data?.display_name || ''
-    const title = data?.name || addr.split(',')[0]?.trim() || `地图选点 (${lat.toFixed(4)}, ${lng.toFixed(4)})`
-    return { title, address: addr }
+    const nd = data?.namedetails || {}
+    const poiName = nd['name:zh'] || nd['name:zh-Hans'] || nd['name:zh-CN'] || data?.name || nd.name || ''
+    const title = poiName || addr.split(',')[0]?.trim() || `地图选点 (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+    return {
+      title,
+      address: addr,
+      category: inferCategoryFromOsm(data || {}),
+      lat,
+      lng,
+      nearby: [],
+    }
   } catch {
     return {
       title: `地图选点 (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
       address: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+      lat,
+      lng,
+      nearby: [],
     }
   }
 }
@@ -182,15 +241,24 @@ export function MapView({
     mapRef.current = map
 
     if (!compact) {
-      // Left-click: pick a location on the map
+      // Tap / left-click: snap to nearest real attraction, restaurant, or POI on the map
       map.on('click', (e: L.LeafletMouseEvent) => {
         setContextMenu(null)
         const { lat, lng } = e.latlng
-        setSelectedPoint({ lat, lng, label: `${lat.toFixed(4)}, ${lng.toFixed(4)}` })
+        setSelectedPoint({ lat, lng, label: '正在识别附近地点…', loading: true })
         reverseGeocode(lat, lng).then((info) => {
           setSelectedPoint((prev) =>
-            prev && Math.abs(prev.lat - lat) < 0.0001 && Math.abs(prev.lng - lng) < 0.0001
-              ? { lat, lng, label: info.title, address: info.address }
+            prev && prev.loading && Math.abs(prev.lat - lat) < 0.0005 && Math.abs(prev.lng - lng) < 0.0005
+              ? {
+                  lat: info.lat,
+                  lng: info.lng,
+                  label: info.title,
+                  address: info.address,
+                  category: info.category,
+                  rating: info.rating,
+                  loading: false,
+                  nearby: info.nearby,
+                }
               : prev,
           )
         })
@@ -522,20 +590,35 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stops, activeDay, selectedStopId, travelMode, compact])
 
-  async function handleAddPoint(lat: number, lng: number, presetLabel?: string, presetAddress?: string) {
+  async function handleAddPoint(
+    lat: number,
+    lng: number,
+    presetLabel?: string,
+    presetAddress?: string,
+    presetCategory?: PlaceCategory,
+    presetRating?: number,
+  ) {
     const info = presetLabel
-      ? { title: presetLabel, address: presetAddress || '' }
+      ? {
+          title: presetLabel,
+          address: presetAddress || '',
+          category: presetCategory || ('sight' as PlaceCategory),
+          rating: presetRating,
+          lat,
+          lng,
+        }
       : await reverseGeocode(lat, lng)
     onPickCoordinate?.({
       id: `pick-${Date.now()}`,
       title: info.title,
       subtitle: info.address || undefined,
-      category: 'sight',
-      lat,
-      lng,
+      category: info.category || 'sight',
+      rating: info.rating,
+      lat: info.lat,
+      lng: info.lng,
       address: info.address || undefined,
       audiences: ['solo', 'couple'],
-      notes: info.address ? `坐标：${lat.toFixed(5)}, ${lng.toFixed(5)}\n地址：${info.address}` : undefined,
+      notes: info.address ? `地址：${info.address}` : undefined,
       source: 'osm_live',
     })
     setContextMenu(null)
@@ -546,7 +629,7 @@ export function MapView({
     <div ref={wrapperRef} style={{ position: 'relative', flex: 1, width: '100%', height: '100%' }}>
       <div ref={containerRef} className="map-container" />
 
-      {/* Tap / click quick action card — works identically on touchscreens and desktop */}
+      {/* Tap / click quick action card — snaps to real POIs and works identically on touchscreens & desktop */}
       {!compact && selectedPoint && (
         <div
           style={{
@@ -555,7 +638,7 @@ export function MapView({
             left: 12,
             right: 12,
             zIndex: 550,
-            maxWidth: 340,
+            maxWidth: 360,
             padding: '11px 13px',
             borderRadius: 'var(--radius-md)',
             background: 'rgba(255, 253, 249, 0.98)',
@@ -569,8 +652,29 @@ export function MapView({
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.35 }}>{selectedPoint.label}</div>
-              {selectedPoint.address ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 600, fontSize: 13.5, lineHeight: 1.35 }}>
+                  {selectedPoint.label}
+                </span>
+                {selectedPoint.category && !selectedPoint.loading && (
+                  <span
+                    className={`badge ${CATEGORY_META[selectedPoint.category].bgClass}`}
+                    style={{ fontSize: 10.5, padding: '1px 6px' }}
+                  >
+                    {CATEGORY_META[selectedPoint.category].label}
+                  </span>
+                )}
+                {selectedPoint.rating && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11, color: '#B87D3B', fontWeight: 600 }}>
+                    <Star size={11} fill="#B87D3B" /> {selectedPoint.rating}
+                  </span>
+                )}
+              </div>
+              {selectedPoint.loading ? (
+                <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+                  正在查找该位置附近的景点、餐厅与地标…
+                </div>
+              ) : selectedPoint.address ? (
                 <div
                   style={{
                     fontSize: 11.5,
@@ -583,11 +687,7 @@ export function MapView({
                 >
                   {selectedPoint.address}
                 </div>
-              ) : (
-                <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 2 }} className="tabular-nums">
-                  {selectedPoint.lat.toFixed(5)}, {selectedPoint.lng.toFixed(5)}
-                </div>
-              )}
+              ) : null}
             </div>
             <button
               className="icon-btn"
@@ -598,11 +698,67 @@ export function MapView({
               <X size={14} />
             </button>
           </div>
+
+          {/* Selectable nearby POI chips when multiple real places sit near the tap */}
+          {selectedPoint.nearby && selectedPoint.nearby.length > 1 && (
+            <div style={{ display: 'flex', gap: 5, overflowX: 'auto', paddingBottom: 2, scrollbarWidth: 'none' }}>
+              {selectedPoint.nearby.map((p) => {
+                const isActive = p.title === selectedPoint.label
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedPoint((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              lat: p.lat,
+                              lng: p.lng,
+                              label: p.title,
+                              address: p.address || p.subtitle,
+                              category: p.category,
+                              rating: p.rating,
+                            }
+                          : prev,
+                      )
+                    }
+                    style={{
+                      flexShrink: 0,
+                      padding: '4px 9px',
+                      borderRadius: 'var(--radius-full)',
+                      fontSize: 11.5,
+                      border: isActive
+                        ? '1px solid var(--accent-terracotta)'
+                        : '1px solid var(--border-default)',
+                      background: isActive ? 'var(--accent-terracotta-soft)' : 'var(--bg-canvas)',
+                      color: isActive ? 'var(--accent-terracotta)' : 'var(--ink-secondary)',
+                      fontWeight: isActive ? 600 : 400,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {p.title}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
           <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
             <button
               className="btn btn-primary btn-sm"
+              disabled={selectedPoint.loading}
               style={{ height: 32, fontSize: 12, padding: '0 12px' }}
-              onClick={() => handleAddPoint(selectedPoint.lat, selectedPoint.lng, selectedPoint.label, selectedPoint.address)}
+              onClick={() =>
+                handleAddPoint(
+                  selectedPoint.lat,
+                  selectedPoint.lng,
+                  selectedPoint.label,
+                  selectedPoint.address,
+                  selectedPoint.category,
+                  selectedPoint.rating,
+                )
+              }
             >
               <MapPinPlus size={13} /> 加入想去清单
             </button>

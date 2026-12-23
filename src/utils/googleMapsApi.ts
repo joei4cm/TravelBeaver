@@ -118,3 +118,77 @@ export async function searchGooglePlacesLive(
     return []
   }
 }
+
+/**
+ * Live Google Places API (New) Nearby Search to snap a map click/tap
+ * to real POIs (attractions, restaurants, cafes, museums, stations) within a tight radius.
+ */
+export async function searchNearbyGooglePlaces(
+  lat: number,
+  lng: number,
+  radiusMeters = 85,
+  apiKey?: string,
+): Promise<ExplorePlace[]> {
+  const key = apiKey || loadGoogleMapsApiKey()
+  if (!key) return []
+
+  try {
+    const res = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': key,
+        'X-Goog-FieldMask':
+          'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.types,places.editorialSummary',
+      },
+      body: JSON.stringify({
+        languageCode: 'zh-CN',
+        maxResultCount: 6,
+        rankPreference: 'DISTANCE',
+        locationRestriction: {
+          circle: {
+            center: { latitude: lat, longitude: lng },
+            radius: radiusMeters,
+          },
+        },
+      }),
+    })
+    if (!res.ok) return []
+    const data = await res.json()
+    const places = Array.isArray(data?.places) ? data.places : []
+    return places
+      .filter((p: { location?: { latitude: number; longitude: number } }) => p.location)
+      .map(
+        (p: {
+          id: string
+          displayName?: { text: string }
+          formattedAddress?: string
+          location: { latitude: number; longitude: number }
+          rating?: number
+          types?: string[]
+          editorialSummary?: { text: string }
+        }) => {
+          const cat = mapGoogleTypesToCategory(p.types)
+          const distM = Math.round(
+            haversineKm(lat, lng, p.location.latitude, p.location.longitude) * 1000,
+          )
+          return {
+            id: `gnear-${p.id}`,
+            title: p.displayName?.text || '附近地点',
+            subtitle: p.editorialSummary?.text || p.formattedAddress || `距点击点约 ${distM}m`,
+            category: cat,
+            lat: p.location.latitude,
+            lng: p.location.longitude,
+            address: p.formattedAddress,
+            rating: p.rating,
+            audiences: guessAudiencesFromTypes(p.types, p.rating),
+            notes: p.editorialSummary?.text || p.formattedAddress || undefined,
+            source: 'osm_live' as const,
+            distanceKm: Math.round((distM / 1000) * 100) / 100,
+          }
+        },
+      )
+  } catch {
+    return []
+  }
+}
