@@ -604,7 +604,7 @@ export function ItineraryView({
                 : '搜索区域或地点，点击地图任意位置添加…'
           }
           onJumpToPlace={(target) => setFocusPoint({ ...target })}
-          onPickPlace={(place) => onQuickAddPlace(place, currentDayForAdd)}
+          onPickPlace={(place) => onQuickAddPlace(place, -1)}
         />
 
         <MapView
@@ -614,7 +614,7 @@ export function ItineraryView({
           focusPoint={focusPoint}
           isMaximized={mapMaximized}
           onSelectStop={onSelectStop}
-          onPickCoordinate={(place) => onQuickAddPlace(place, currentDayForAdd)}
+          onPickCoordinate={(place) => onQuickAddPlace(place, -1)}
           mapEngine={mapEngine}
           travelMode={travelMode}
           onRouteLoaded={(res, loading) => {

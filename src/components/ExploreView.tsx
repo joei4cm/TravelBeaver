@@ -55,12 +55,12 @@ const MODE_OPTIONS: { id: TravelMode; label: string; icon: typeof Car }[] = [
 ]
 
 const QUICK_SEARCH_CHIPS: { label: string; query: string; cat: PlaceCategory | 'all' }[] = [
-  { label: '人气餐馆', query: '人气餐馆 美食', cat: 'food' },
-  { label: '咖啡茶室', query: '精品咖啡 茶室', cat: 'cafe' },
-  { label: '必去景点', query: '热门景点 地标', cat: 'sight' },
-  { label: '博物馆', query: '博物馆 美术馆', cat: 'museum' },
-  { label: '自然公园', query: '公园 自然风光', cat: 'nature' },
-  { label: '商场购物', query: '购物中心 特色书店', cat: 'shop' },
+  { label: '人气餐馆', query: '餐厅', cat: 'food' },
+  { label: '咖啡茶室', query: '咖啡', cat: 'cafe' },
+  { label: '必去景点', query: '景点', cat: 'sight' },
+  { label: '博物馆', query: '博物馆', cat: 'museum' },
+  { label: '自然公园', query: '公园', cat: 'nature' },
+  { label: '商场购物', query: '商场', cat: 'shop' },
 ]
 
 export function ExploreView({
