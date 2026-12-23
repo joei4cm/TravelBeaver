@@ -16,7 +16,8 @@ interface StreetViewPaneProps {
  * Interactive Google Street View panorama backed by Maps JavaScript API.
  * Emits real-time position & heading updates so the Leaflet map marker and
  * directional view cone move in sync as the user walks/pans down the street.
- * Gracefully falls back to keyless svembed iframe if JS API is unavailable.
+ * Automatically falls back to the keyless svembed iframe if the SDK fails to
+ * mount DOM elements or rejects auth — never leaves a blank box.
  */
 export function StreetViewPane({
   lat,
@@ -51,6 +52,8 @@ export function StreetViewPane({
       if (!cancelled) setStatus('fallback')
       if (typeof prevAuthFail === 'function') prevAuthFail()
     }
+
+    let domCheckTimer: number | null = null
 
     loadGoogleMapsJs()
       .then((gm) => {
@@ -102,7 +105,17 @@ export function StreetViewPane({
           } catch {
             // ignore
           }
-        }, 80)
+        }, 100)
+
+        // Health check: if Google Maps JS failed to render any DOM nodes inside
+        // the panorama container (e.g. blocked key/library), fall back to svembed.
+        domCheckTimer = window.setTimeout(() => {
+          if (cancelled) return
+          const el = containerRef.current
+          if (!el || el.childElementCount === 0) {
+            setStatus('fallback')
+          }
+        }, 2200)
       })
       .catch(() => {
         if (!cancelled) setStatus('fallback')
@@ -112,11 +125,12 @@ export function StreetViewPane({
       if (!cancelled && !panoRef.current) {
         setStatus('fallback')
       }
-    }, 6000)
+    }, 5000)
 
     return () => {
       cancelled = true
       window.clearTimeout(safetyTimer)
+      if (domCheckTimer !== null) window.clearTimeout(domCheckTimer)
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current)
         rafRef.current = null
@@ -166,7 +180,6 @@ export function StreetViewPane({
               // ignore
             }
           } else if (allowRetry) {
-            // If no outdoor pano within 80m, widen to 180m outdoor; then fallback to default
             if (useOutdoor && radius < 150) {
               tryQuery(true, 180, true)
             } else {
