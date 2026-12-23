@@ -747,9 +747,14 @@ img {
   align-items: center;
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: 10px;
-  margin-bottom: 12px;
-  scrollbar-width: thin;
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.day-rail::-webkit-scrollbar {
+  display: none;
 }
 
 .day-chip {
