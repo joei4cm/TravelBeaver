@@ -3,8 +3,8 @@ main = "worker.js"
 compatibility_date = "2026-01-01"
 
 [vars]
-ALLOWED_ORIGIN = "https://joei4cm.github.io"
-FRONTEND_URL = "https://joei4cm.github.io/TravelBeaver/"
+ALLOWED_ORIGIN = "https://travelbeaver.kem.dev"
+FRONTEND_URL = "https://travelbeaver.kem.dev/"
 
 [[d1_databases]]
 binding = "DB"

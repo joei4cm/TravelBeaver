@@ -309,8 +309,8 @@ function formatPhotoRow(row, workerOrigin) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
-    const allowedOrigin = env.ALLOWED_ORIGIN || 'https://joei4cm.github.io'
-    const frontendUrl = env.FRONTEND_URL || 'https://joei4cm.github.io/TravelBeaver/'
+    const allowedOrigin = env.ALLOWED_ORIGIN || 'https://travelbeaver.kem.dev'
+    const frontendUrl = env.FRONTEND_URL || 'https://travelbeaver.kem.dev/'
     const sessionSecret = env.SESSION_SECRET || 'please-set-SESSION_SECRET-in-cloudflare'
     const encKey = env.DATA_ENCRYPTION_KEY || sessionSecret
 

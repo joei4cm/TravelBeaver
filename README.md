@@ -6,11 +6,11 @@
 
 *把散落的心动，折成一本地图；让每一段远行，都有被温柔珍藏的模样。*
 
-[![Live Demo](https://img.shields.io/badge/在线体验-GitHub%20Pages-1D4E89?style=flat-square)](https://joei4cm.github.io/TravelBeaver/)
-[![Full Film](https://img.shields.io/badge/宣传短片-在线有声播放-C47A52?style=flat-square)](https://joei4cm.github.io/TravelBeaver/film.html)
+[![Live Demo](https://img.shields.io/badge/在线体验-GitHub%20Pages-1D4E89?style=flat-square)](https://travelbeaver.kem.dev/)
+[![Full Film](https://img.shields.io/badge/宣传短片-在线有声播放-C47A52?style=flat-square)](https://travelbeaver.kem.dev/film.html)
 [![Native Releases](https://img.shields.io/badge/多端客户端-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-5D7A6E?style=flat-square)](https://github.com/joei4cm/TravelBeaver/releases)
 
-**[在线体验](https://joei4cm.github.io/TravelBeaver/)** · **[在线观看有声短片](https://joei4cm.github.io/TravelBeaver/film.html)** · **[下载客户端](https://github.com/joei4cm/TravelBeaver/releases)**
+**[在线体验](https://travelbeaver.kem.dev/)** · **[在线观看有声短片](https://travelbeaver.kem.dev/film.html)** · **[下载客户端](https://github.com/joei4cm/TravelBeaver/releases)**
 
 </div>
 
@@ -23,11 +23,11 @@
 
 <div align="center">
 
-<a href="https://joei4cm.github.io/TravelBeaver/film.html">
+<a href="https://travelbeaver.kem.dev/film.html">
   <img src="docs/media/travelbeaver-film.gif" alt="海狸旅行 · 把日子折成地图（文艺风宣传短片预览）" width="100%" />
 </a>
 
-<sub>上方为无声循环预览 · <a href="https://joei4cm.github.io/TravelBeaver/film.html">点击打开影院模式播放（带配乐）</a> · <a href="https://joei4cm.github.io/TravelBeaver/media/travelbeaver-film.mp4">直链播放 / 下载 MP4</a></sub>
+<sub>上方为无声循环预览 · <a href="https://travelbeaver.kem.dev/film.html">点击打开影院模式播放（带配乐）</a> · <a href="https://travelbeaver.kem.dev/media/travelbeaver-film.mp4">直链播放 / 下载 MP4</a></sub>
 
 </div>
 
@@ -134,7 +134,7 @@ npm run preview
 
 仓库内置三条 GitHub Actions 自动化流水线：
 
-1. **GitHub Pages（`.github/workflows/deploy.yml`）**：推送 `main` 后自动构建并发布至 [joei4cm.github.io/TravelBeaver](https://joei4cm.github.io/TravelBeaver/)。
+1. **GitHub Pages（`.github/workflows/deploy.yml`）**：推送 `main` 后自动构建并发布至 [travelbeaver.kem.dev](https://travelbeaver.kem.dev/)。
 2. **Cloudflare Worker（`.github/workflows/deploy-worker.yml`）**：自动部署后端 API、D1 数据库与 R2 存储。
 3. **多端原生客户端（`.github/workflows/release-native.yml`）**：自动打包并发布 **macOS**（`.dmg` / `.zip`）、**Windows**（`.exe`）、**Android**（`.apk`）与 **iOS**（unsigned `.ipa`）。
 
