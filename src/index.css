@@ -2465,7 +2465,7 @@ img {
    ---------------------------------------------------------------- */
 .ai-fab {
   position: fixed;
-  right: 22px;
+  left: 22px;
   bottom: 22px;
   z-index: 68;
   display: inline-flex;
@@ -2488,7 +2488,7 @@ img {
 
 .ai-drawer {
   position: fixed;
-  right: 18px;
+  left: 18px;
   bottom: 18px;
   width: 390px;
   max-width: calc(100vw - 24px);
@@ -2609,6 +2609,7 @@ img {
 
 @media (max-width: 768px) {
   .ai-fab {
+    left: auto;
     right: 12px;
     bottom: 72px;
     height: 40px;

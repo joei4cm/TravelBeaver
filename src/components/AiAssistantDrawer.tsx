@@ -356,7 +356,7 @@ export function AiAssistantDrawer({
               placeholder={
                 config?.configured
                   ? `对「${activeTrip.title}」提需求，或让 AI 新建行程…`
-                  : '请先点击右上角齿轮配置模型…'
+                  : '请先点击右上角设置图标配置模型…'
               }
               style={{ height: 38, fontSize: 13 }}
             />
