@@ -233,7 +233,7 @@ async function callLlmViaWorker(
 ): Promise<string> {
   const token = getAuthToken()
   if (!API_BASE || !token) {
-    throw new Error('请先使用 Google 或 GitHub 登录后再使用 AI 规划')
+    throw new Error('请先使用 Google 或 GitHub 登录后再召唤小狸')
   }
 
   const body: Record<string, unknown> = {

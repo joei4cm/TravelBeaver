@@ -19,8 +19,11 @@ import {
 } from '../utils/aiPlanner'
 import { CATEGORY_META } from '../utils/format'
 
+import type { AppLang } from '../utils/i18n'
+
 interface AiAssistantDrawerProps {
   activeTrip: Trip
+  lang?: AppLang
   onOpenSettings: () => void
   onCreateTrip: (trip: Trip) => void
   onApplyChanges: (changes: NonNullable<AiPlanResult['changes']>) => void
@@ -43,10 +46,18 @@ const STARTER_PROMPTS = [
 
 export function AiAssistantDrawer({
   activeTrip,
+  lang = 'zh-CN',
   onOpenSettings,
   onCreateTrip,
   onApplyChanges,
 }: AiAssistantDrawerProps) {
+  const aiName = lang === 'en' ? 'Benny' : lang === 'ja' ? 'ビーちゃん' : '小狸'
+  const aiFullTitle =
+    lang === 'en'
+      ? 'Benny · AI Trip Planner'
+      : lang === 'ja'
+        ? 'ビーちゃん · AI プランナー'
+        : '小狸 · AI 规划助手'
   const [open, setOpen] = useState(false)
   const [config, setConfig] = useState<AiConfigState | null>(null)
   const [input, setInput] = useState('')
@@ -119,16 +130,16 @@ export function AiAssistantDrawer({
           type="button"
           className="ai-fab"
           onClick={() => setOpen(true)}
-          aria-label="打开 AI 规划助手"
+          aria-label={`打开${aiFullTitle}`}
         >
           <Sparkles size={16} />
-          <span>AI 规划</span>
+          <span>{aiName}</span>
         </button>
       )}
 
       {/* Slide-over drawer */}
       {open && (
-        <div className="ai-drawer" role="dialog" aria-label="AI 规划助手">
+        <div className="ai-drawer" role="dialog" aria-label={aiFullTitle}>
           <div className="ai-drawer-head">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <div
@@ -146,9 +157,15 @@ export function AiAssistantDrawer({
                 <Sparkles size={15} />
               </div>
               <div>
-                <div style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.2 }}>AI 规划助手</div>
+                <div style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.2 }}>{aiFullTitle}</div>
                 <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-                  {config?.configured ? `${config.model} · 实时地图校准` : '需先配置大模型'}
+                  {config?.configured
+                    ? lang === 'en'
+                      ? `${config.model} · Live map grounding`
+                      : `${config.model} · 实时地图校准`
+                    : lang === 'en'
+                      ? 'Configure a model first'
+                      : '需先配置大模型'}
                 </div>
               </div>
             </div>
@@ -176,7 +193,9 @@ export function AiAssistantDrawer({
             {!config?.configured ? (
               <div className="ai-empty">
                 <Sparkles size={24} style={{ color: 'var(--accent-terracotta)' }} />
-                <div style={{ fontWeight: 600, fontSize: 14 }}>接入你的大模型</div>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>
+                  {lang === 'en' ? `Connect a model for ${aiName}` : `为${aiName}接入你的大模型`}
+                </div>
                 <p style={{ fontSize: 12.5, color: 'var(--ink-muted)', lineHeight: 1.55 }}>
                   支持 DeepSeek、Gemini、OpenAI、通义千问等。所有请求均经 Cloudflare Worker 代理，并结合实时 Google Places 地点数据生成可一键应用的方案。
                 </p>
@@ -187,7 +206,11 @@ export function AiAssistantDrawer({
             ) : entries.length === 0 ? (
               <div className="ai-empty" style={{ paddingTop: 28 }}>
                 <div style={{ fontFamily: 'var(--font-serif)', fontSize: 16, fontWeight: 500 }}>
-                  告诉我你想怎么调整或新建行程
+                  {lang === 'en'
+                    ? `Hi, I'm Benny — how shall we plan?`
+                    : lang === 'ja'
+                      ? 'こんにちは、ビーちゃんです！旅の計画をお手伝いします'
+                      : '嗨，我是小狸 — 告诉我你想怎么调整或新建行程'}
                 </div>
                 <p style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
                   我会先联网查真实地点与评分，生成预览后由你确认应用。
@@ -355,8 +378,12 @@ export function AiAssistantDrawer({
               onChange={(e) => setInput(e.target.value)}
               placeholder={
                 config?.configured
-                  ? `对「${activeTrip.title}」提需求，或让 AI 新建行程…`
-                  : '请先点击右上角设置图标配置模型…'
+                  ? lang === 'en'
+                    ? `Ask Benny to update "${activeTrip.title}" or plan a new trip…`
+                    : `对「${activeTrip.title}」提需求，或让${aiName}新建行程…`
+                  : lang === 'en'
+                    ? 'Click the settings icon above to configure a model…'
+                    : '请先点击右上角设置图标配置模型…'
               }
               style={{ height: 38, fontSize: 13 }}
             />

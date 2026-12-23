@@ -702,6 +702,7 @@ export default function App() {
       {activeTrip && (
         <AiAssistantDrawer
           activeTrip={activeTrip}
+          lang={lang}
           onOpenSettings={() => setSettingsOpen(true)}
           onCreateTrip={(newTrip) => {
             setTrips((prev) => [newTrip, ...prev])
@@ -751,7 +752,12 @@ export default function App() {
               }
               return { ...trip, stops, updatedAt: new Date().toISOString() }
             })
-            notify(`已应用 ${changes.length} 项 AI 规划变更`, 'success')
+            notify(
+              lang === 'en'
+                ? `Applied ${changes.length} suggestion(s) from Benny`
+                : `已应用 ${changes.length} 项小狸的规划变更`,
+              'success',
+            )
           }}
         />
       )}
