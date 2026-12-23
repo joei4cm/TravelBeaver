@@ -3126,6 +3126,81 @@ img {
   overflow-y: auto;
 }
 
+.map-nearby-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.map-nearby-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.map-nearby-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 176px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.map-nearby-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  text-align: left;
+  transition: border-color var(--t-fast), background-color var(--t-fast), color var(--t-fast);
+}
+.map-nearby-item:hover {
+  border-color: var(--border-default);
+}
+.map-nearby-item.active {
+  border-color: var(--accent-terracotta);
+  background: var(--accent-terracotta-soft);
+  color: var(--ink-primary);
+}
+
+.map-nearby-name {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  min-width: 0;
+  flex: 1;
+  word-break: break-word;
+}
+.map-nearby-item.active .map-nearby-name {
+  font-weight: 600;
+  color: var(--accent-terracotta);
+}
+
+.map-nearby-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.map-nearby-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #c4623d;
+}
+
 @media (max-width: 768px) {
   .map-place-card {
     left: 10px;
@@ -3134,6 +3209,9 @@ img {
     width: auto;
     max-width: none;
     padding: 12px 13px;
+  }
+  .map-nearby-list {
+    max-height: 148px;
   }
 }
 

@@ -832,48 +832,57 @@ export function MapView({
             </button>
           </div>
 
-          {/* Selectable nearby POI chips when multiple real places sit near the tap */}
+          {/* Vertical scrollable list of nearby POIs so full place names are always readable */}
           {selectedPoint.nearby && selectedPoint.nearby.length > 1 && (
-            <div style={{ display: 'flex', gap: 5, overflowX: 'auto', paddingBottom: 2, scrollbarWidth: 'none' }}>
-              {selectedPoint.nearby.map((p) => {
-                const isActive = p.title === selectedPoint.label
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() =>
-                      setSelectedPoint((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              lat: p.lat,
-                              lng: p.lng,
-                              label: p.title,
-                              address: p.address || p.subtitle,
-                              category: p.category,
-                              rating: p.rating,
-                            }
-                          : prev,
-                      )
-                    }
-                    style={{
-                      flexShrink: 0,
-                      padding: '4px 9px',
-                      borderRadius: 'var(--radius-full)',
-                      fontSize: 11.5,
-                      border: isActive
-                        ? '1px solid var(--accent-terracotta)'
-                        : '1px solid var(--border-default)',
-                      background: isActive ? 'var(--accent-terracotta-soft)' : 'var(--bg-canvas)',
-                      color: isActive ? 'var(--accent-terracotta)' : 'var(--ink-secondary)',
-                      fontWeight: isActive ? 600 : 400,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {p.title}
-                  </button>
-                )
-              })}
+            <div className="map-nearby-wrap">
+              <div className="map-nearby-label">
+                附近候选地点（{selectedPoint.nearby.length}）
+              </div>
+              <div className="map-nearby-list" role="listbox" aria-label="附近候选地点">
+                {selectedPoint.nearby.map((p) => {
+                  const isActive = p.title === selectedPoint.label
+                  const catMeta = CATEGORY_META[p.category]
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      className={`map-nearby-item ${isActive ? 'active' : ''}`}
+                      onClick={() =>
+                        setSelectedPoint((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                lat: p.lat,
+                                lng: p.lng,
+                                label: p.title,
+                                address: p.address || p.subtitle,
+                                category: p.category,
+                                rating: p.rating,
+                              }
+                            : prev,
+                        )
+                      }
+                    >
+                      <span className="map-nearby-name">{p.title}</span>
+                      <span className="map-nearby-meta">
+                        {p.rating && (
+                          <span className="map-nearby-rating tabular-nums">
+                            <Star size={10.5} fill="#D97843" /> {p.rating}
+                          </span>
+                        )}
+                        <span
+                          className={`badge ${catMeta.bgClass}`}
+                          style={{ fontSize: 10, padding: '1px 6px', flexShrink: 0 }}
+                        >
+                          {catMeta.label}
+                        </span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           )}
 
