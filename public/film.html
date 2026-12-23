@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>海狸旅行 · 《把日子折成地图》宣传短片</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <style>
+      :root {
+        --bg: #111820;
+        --panel: rgba(22, 29, 36, 0.9);
+        --border: rgba(244, 238, 228, 0.14);
+        --ink: #f4eee4;
+        --muted: rgba(244, 238, 228, 0.62);
+        --accent: #76a9e2;
+        --warm: #c47a52;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        min-height: 100%;
+        background: radial-gradient(circle at 50% 18%, #1d2c3d 0%, var(--bg) 62%);
+        color: var(--ink);
+        font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px 18px;
+      }
+      .frame {
+        width: 100%;
+        max-width: 960px;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 28px 28px 24px;
+        background: var(--panel);
+        box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55);
+      }
+      .head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 18px;
+        flex-wrap: wrap;
+      }
+      .kicker {
+        font-size: 12px;
+        letter-spacing: 0.24em;
+        color: var(--accent);
+        text-transform: uppercase;
+        margin-bottom: 6px;
+      }
+      h1 {
+        margin: 0;
+        font-size: clamp(22px, 3vw, 30px);
+        font-weight: 600;
+        letter-spacing: 0.04em;
+      }
+      .poem {
+        margin: 0;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .player-wrap {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        border-radius: 10px;
+        overflow: hidden;
+        background: #0b0f14;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      video {
+        width: 100%;
+        height: 100%;
+        display: block;
+        object-fit: cover;
+      }
+      .foot {
+        margin-top: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 36px;
+        padding: 0 16px;
+        border-radius: 999px;
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 500;
+        transition: opacity 0.16s ease, transform 0.16s ease;
+      }
+      .btn:hover { opacity: 0.92; transform: translateY(-1px); }
+      .btn-primary {
+        background: #1d4e89;
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+      .btn-ghost {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid var(--border);
+      }
+      @media (max-width: 600px) {
+        .frame { padding: 18px 14px 16px; border-radius: 12px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="frame">
+      <div class="head">
+        <div>
+          <div class="kicker">TravelBeaver · A Literary Travel Journal</div>
+          <h1>海狸旅行 · 《把日子折成地图》</h1>
+        </div>
+        <p class="poem">「世界很慢，值得你亲手折成一本地图。」</p>
+      </div>
+
+      <div class="player-wrap">
+        <video
+          controls
+          playsinline
+          preload="metadata"
+          poster="./media/travelbeaver-poster.jpg"
+        >
+          <source src="./media/travelbeaver-film.mp4" type="video/mp4" />
+          你的浏览器暂不支持 HTML5 视频播放，请点击下方按钮下载观看。
+        </video>
+      </div>
+
+      <div class="foot">
+        <span>25 秒文艺风概念短片 · 原创环境钢琴配乐 · 720p H.264</span>
+        <div class="actions">
+          <a class="btn btn-ghost" href="./media/travelbeaver-film.mp4" download="TravelBeaver-Film.mp4">下载 MP4</a>
+          <a class="btn btn-primary" href="./">进入海狸旅行 →</a>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

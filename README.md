@@ -7,10 +7,10 @@
 *把散落的心动，折成一本地图；让每一段远行，都有被温柔珍藏的模样。*
 
 [![Live Demo](https://img.shields.io/badge/在线体验-GitHub%20Pages-1D4E89?style=flat-square)](https://joei4cm.github.io/TravelBeaver/)
-[![Full Film](https://img.shields.io/badge/宣传短片-1080p%2F720p%20MP4-C47A52?style=flat-square)](docs/media/travelbeaver-film.mp4)
+[![Full Film](https://img.shields.io/badge/宣传短片-在线有声播放-C47A52?style=flat-square)](https://joei4cm.github.io/TravelBeaver/film.html)
 [![Native Releases](https://img.shields.io/badge/多端客户端-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-5D7A6E?style=flat-square)](https://github.com/joei4cm/TravelBeaver/releases)
 
-**[在线体验](https://joei4cm.github.io/TravelBeaver/)** · **[观看完整有声短片](docs/media/travelbeaver-film.mp4)** · **[下载客户端](https://github.com/joei4cm/TravelBeaver/releases)**
+**[在线体验](https://joei4cm.github.io/TravelBeaver/)** · **[在线观看有声短片](https://joei4cm.github.io/TravelBeaver/film.html)** · **[下载客户端](https://github.com/joei4cm/TravelBeaver/releases)**
 
 </div>
 
@@ -23,11 +23,11 @@
 
 <div align="center">
 
-<a href="docs/media/travelbeaver-film.mp4">
+<a href="https://joei4cm.github.io/TravelBeaver/film.html">
   <img src="docs/media/travelbeaver-film.gif" alt="海狸旅行 · 把日子折成地图（文艺风宣传短片预览）" width="100%" />
 </a>
 
-<sub>上方为无声循环预览 · <a href="docs/media/travelbeaver-film.mp4">点击播放 / 下载带配乐完整版 MP4（720p · 24fps）</a></sub>
+<sub>上方为无声循环预览 · <a href="https://joei4cm.github.io/TravelBeaver/film.html">点击打开影院模式播放（带配乐）</a> · <a href="https://joei4cm.github.io/TravelBeaver/media/travelbeaver-film.mp4">直链播放 / 下载 MP4</a></sub>
 
 </div>
 
