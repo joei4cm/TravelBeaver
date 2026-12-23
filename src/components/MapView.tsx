@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import {
+  Bike,
+  Car,
   CheckCircle2,
   Circle,
   Clock,
@@ -8,6 +10,7 @@ import {
   ExternalLink,
   Eye,
   Flag,
+  Footprints,
   GripVertical,
   MapPinPlus,
   Maximize2,
@@ -15,6 +18,7 @@ import {
   Navigation,
   Pencil,
   Star,
+  TrainFront,
   Trash2,
   X,
 } from 'lucide-react'
@@ -66,6 +70,7 @@ interface MapViewProps {
   onCopyText?: (text: string) => void
   mapEngine?: MapEngine
   travelMode?: TravelMode
+  onChangeTravelMode?: (mode: TravelMode) => void
   onRouteLoaded?: (result: RouteResult | null, loading: boolean) => void
   compact?: boolean
 }
@@ -189,6 +194,7 @@ export function MapView({
   onCopyText,
   mapEngine = 'google',
   travelMode = 'transit',
+  onChangeTravelMode,
   onRouteLoaded,
   compact = false,
 }: MapViewProps) {
@@ -209,6 +215,28 @@ export function MapView({
   const [originPt, setOriginPt] = useState<CoordPoint | null>(null)
   const [destPt, setDestPt] = useState<CoordPoint | null>(null)
   const [customRoute, setCustomRoute] = useState<RouteResult | null>(null)
+  const [routePopover, setRoutePopover] = useState<{
+    x: number
+    y: number
+    title: string
+    distanceKm: number
+    durationMin: number
+  } | null>(null)
+
+  const openRoutePopover = (
+    e: L.LeafletMouseEvent,
+    title: string,
+    distanceKm: number,
+    durationMin: number,
+  ) => {
+    const rect = wrapperRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const x = Math.min(Math.max(12, e.originalEvent.clientX - rect.left - 118), Math.max(12, rect.width - 248))
+    const y = Math.min(Math.max(60, e.originalEvent.clientY - rect.top - 122), Math.max(60, rect.height - 150))
+    setContextMenu(null)
+    setSelectedPoint(null)
+    setRoutePopover({ x, y, title, distanceKm, durationMin })
+  }
   const [streetViewTarget, setStreetViewTarget] = useState<{
     lat: number
     lng: number
@@ -461,6 +489,7 @@ export function MapView({
       // Tap / left-click: snap to nearest real attraction, restaurant, or POI on the map
       map.on('click', (e: L.LeafletMouseEvent) => {
         setContextMenu(null)
+        setRoutePopover(null)
         onClearSelectedStop?.()
         const { lat, lng } = e.latlng
         setSelectedPoint({ lat, lng, rawLat: lat, rawLng: lng, label: '正在识别附近地点…', loading: true })
@@ -659,6 +688,28 @@ export function MapView({
           dashArray: travelMode === 'walking' ? '3 8' : travelMode === 'cycling' ? '10 6' : undefined,
           lineCap: 'round',
         }).addTo(customLayerRef.current)
+        if (!compact && onChangeTravelMode) {
+          const hit = L.polyline(res.coordinates, {
+            color: '#1F2421',
+            weight: 18,
+            opacity: 0.01,
+            className: 'tb-route-hit',
+            lineCap: 'round',
+          }).addTo(customLayerRef.current)
+          hit.on('click', (e: L.LeafletMouseEvent) => {
+            L.DomEvent.stopPropagation(e)
+            openRoutePopover(
+              e,
+              `${originPt.label || '起点'} → ${destPt.label || '终点'}`,
+              res.distanceKm,
+              res.durationMin,
+            )
+          })
+          hit.bindTooltip(`点击切换交通方式（当前：${TRAVEL_MODE_META[travelMode].label}）`, {
+            sticky: true,
+            direction: 'top',
+          })
+        }
       })
       return () => {
         cancelled = true
@@ -876,6 +927,26 @@ export function MapView({
           lineCap: 'round',
           lineJoin: 'round',
         }).addTo(routeLayerRef.current)
+
+        // Wide invisible hit-target so clicking/tapping a route easily opens mode switcher
+        if (!compact && onChangeTravelMode) {
+          const hit = L.polyline(result.coordinates, {
+            color: lineColor,
+            weight: 18,
+            opacity: 0.01,
+            className: 'tb-route-hit',
+            lineCap: 'round',
+            lineJoin: 'round',
+          }).addTo(routeLayerRef.current)
+          hit.on('click', (e: L.LeafletMouseEvent) => {
+            L.DomEvent.stopPropagation(e)
+            openRoutePopover(e, `Day ${dayIdx + 1} 路线`, result.distanceKm, result.durationMin)
+          })
+          hit.bindTooltip(`点击切换交通方式（当前：${modeMeta.label}）`, {
+            sticky: true,
+            direction: 'top',
+          })
+        }
 
         // Subtle dashed return line back to evening hotel
         if (returnCoords) {
@@ -1422,6 +1493,64 @@ export function MapView({
               <Trash2 size={14} /> 清除起终点路线
             </button>
           )}
+        </div>
+      )}
+
+      {/* Floating transport mode selector popover when clicking any route on the map */}
+      {!compact && routePopover && onChangeTravelMode && (
+        <div
+          className="route-mode-popover"
+          style={{ left: routePopover.x, top: routePopover.y }}
+          role="dialog"
+          aria-label="选择交通方式"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="route-mode-pop-head">
+            <div style={{ minWidth: 0 }}>
+              <div className="route-mode-pop-title">{routePopover.title}</div>
+              <div className="route-mode-pop-sub tabular-nums">
+                {TRAVEL_MODE_META[travelMode].label} · {routePopover.distanceKm.toFixed(1)} km ·{' '}
+                {formatRouteDuration(routePopover.durationMin)}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 22, height: 22, flexShrink: 0 }}
+              onClick={() => setRoutePopover(null)}
+              aria-label="关闭交通方式选择"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div className="route-mode-grid">
+            {(
+              [
+                { id: 'transit', label: '公交/轨道', icon: TrainFront },
+                { id: 'driving', label: '自驾', icon: Car },
+                { id: 'walking', label: '步行', icon: Footprints },
+                { id: 'cycling', label: '骑行', icon: Bike },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => {
+              const isActive = travelMode === id
+              const meta = TRAVEL_MODE_META[id]
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`route-mode-btn ${isActive ? 'active' : ''}`}
+                  style={isActive ? { background: meta.color } : undefined}
+                  onClick={() => {
+                    onChangeTravelMode(id)
+                    setRoutePopover(null)
+                  }}
+                >
+                  <Icon size={13.5} />
+                  <span>{label}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
       )}
 

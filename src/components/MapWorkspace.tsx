@@ -310,6 +310,7 @@ export function MapWorkspace({
           onPickCoordinate={(place) => onQuickAddPlace(place, -1)}
           mapEngine={mapEngine}
           travelMode={travelMode}
+          onChangeTravelMode={onChangeTravelMode}
           onRouteLoaded={(res, loading) => {
             setRouteLoading(loading)
             if (res) setRouteInfo(res)
