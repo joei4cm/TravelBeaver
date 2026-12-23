@@ -35,6 +35,7 @@ import {
   snapToNearestRoad,
   TRAVEL_MODE_META,
 } from '../utils/routing'
+import { StreetViewPane } from './StreetViewPane'
 
 interface MapViewProps {
   stops: TravelStop[]
@@ -277,6 +278,82 @@ export function MapView({
     })
   }
 
+  // Dedicated Leaflet marker + rotating heading cone synced live with StreetViewPanorama
+  const svMarkerRef = useRef<L.Marker | null>(null)
+  const svConeRef = useRef<HTMLDivElement | null>(null)
+  const svLivePosRef = useRef<{ lat: number; lng: number } | null>(null)
+
+  const handleSvPositionChange = (nLat: number, nLng: number) => {
+    svLivePosRef.current = { lat: nLat, lng: nLng }
+    if (svMarkerRef.current) {
+      svMarkerRef.current.setLatLng([nLat, nLng])
+    }
+    const map = mapRef.current
+    if (map) {
+      const inner = map.getBounds().pad(-0.18)
+      if (!inner.contains([nLat, nLng])) {
+        map.panTo([nLat, nLng], { animate: true, duration: 0.35 })
+      }
+    }
+  }
+
+  const handleSvHeadingChange = (deg: number) => {
+    const el = svConeRef.current || document.getElementById('tb-sv-cone')
+    if (el) {
+      el.style.transform = `rotate(${deg}deg)`
+      svConeRef.current = el as HTMLDivElement
+    }
+  }
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || compact) return
+    if (!streetViewTarget) {
+      if (svMarkerRef.current) {
+        svMarkerRef.current.remove()
+        svMarkerRef.current = null
+        svConeRef.current = null
+        svLivePosRef.current = null
+      }
+      return
+    }
+    const startLat = streetViewTarget.lat
+    const startLng = streetViewTarget.lng
+    const startHeading = streetViewTarget.mode === 'road' ? streetViewTarget.heading : 0
+    if (!svMarkerRef.current) {
+      const svIcon = L.divIcon({
+        className: '',
+        html: `
+          <div style="position:relative;width:64px;height:64px;pointer-events:none;">
+            <div id="tb-sv-cone" style="position:absolute;inset:0;transform:rotate(${startHeading}deg);transform-origin:32px 32px;transition:transform 40ms linear;">
+              <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+                <defs>
+                  <radialGradient id="tbSvGrad" cx="32" cy="32" r="30" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#1D4E89" stop-opacity="0.58"/>
+                    <stop offset="100%" stop-color="#1D4E89" stop-opacity="0.02"/>
+                  </radialGradient>
+                </defs>
+                <path d="M32 32 L15 6 A32 32 0 0 1 49 6 Z" fill="url(#tbSvGrad)"/>
+              </svg>
+            </div>
+            <div style="position:absolute;left:23px;top:23px;width:18px;height:18px;border-radius:50%;background:#1D4E89;border:3px solid #FFFFFF;box-shadow:0 2px 8px rgba(0,0,0,0.42);"></div>
+          </div>
+        `,
+        iconSize: [64, 64],
+        iconAnchor: [32, 32],
+      })
+      svMarkerRef.current = L.marker([startLat, startLng], {
+        icon: svIcon,
+        zIndexOffset: 950,
+        interactive: false,
+      }).addTo(map)
+    } else {
+      svMarkerRef.current.setLatLng([startLat, startLng])
+      handleSvHeadingChange(startHeading)
+    }
+    svLivePosRef.current = { lat: startLat, lng: startLng }
+  }, [compact, streetViewTarget])
+
   // Keep Street View synchronized when it is already open and user clicks another place/stop
   const streetViewOpenRef = useRef(false)
   const lastSvKeyRef = useRef('')
@@ -508,16 +585,6 @@ export function MapView({
         iconAnchor: [8, 8],
       })
       L.marker([selectedPoint.lat, selectedPoint.lng], { icon }).addTo(group)
-    }
-
-    if (streetViewTarget) {
-      const svIcon = L.divIcon({
-        className: '',
-        html: `<div title="街景当前位置" style="width:18px;height:18px;border-radius:50%;background:#1D4E89;border:3px solid #FFFFFF;box-shadow:0 0 0 4px rgba(29,78,137,0.28),0 2px 8px rgba(0,0,0,0.38);"></div>`,
-        iconSize: [18, 18],
-        iconAnchor: [9, 9],
-      })
-      L.marker([streetViewTarget.lat, streetViewTarget.lng], { icon: svIcon, zIndexOffset: 900 }).addTo(group)
     }
 
     if (originPt) {
@@ -1212,7 +1279,6 @@ export function MapView({
       {/* Floating Street View Mini-Window (Picture-in-Picture) */}
       {!compact && streetViewTarget && (() => {
         const heading = streetViewTarget.mode === 'road' ? streetViewTarget.heading : 0
-        const embedUrl = `https://maps.google.com/maps?q=&layer=c&cbll=${streetViewTarget.lat},${streetViewTarget.lng}&cbp=11,${heading},0,0,0&output=svembed`
         const externalUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${streetViewTarget.lat},${streetViewTarget.lng}&heading=${heading}&pitch=0`
         const hasDistinctRoad =
           streetViewTarget.roadLat !== undefined && streetViewTarget.roadLng !== undefined
@@ -1305,14 +1371,15 @@ export function MapView({
                 正在定位附近道路街景…
               </div>
             ) : (
-              <iframe
-                key={`${streetViewTarget.mode}-${streetViewTarget.lat.toFixed(6)},${streetViewTarget.lng.toFixed(6)}`}
-                src={embedUrl}
-                title={`街景预览 ${streetViewTarget.title}`}
+              <StreetViewPane
+                lat={streetViewTarget.lat}
+                lng={streetViewTarget.lng}
+                heading={heading}
+                mode={streetViewTarget.mode}
+                title={streetViewTarget.title}
                 className="streetview-pip-frame"
-                loading="lazy"
-                allowFullScreen
-                referrerPolicy="no-referrer-when-downgrade"
+                onPositionChange={handleSvPositionChange}
+                onHeadingChange={handleSvHeadingChange}
               />
             )}
           </div>
