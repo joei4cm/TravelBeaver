@@ -238,12 +238,14 @@ export function ScheduleView({
           </div>
 
           {(() => {
-            const dStay = getDayStays(trip.stops, focusedDay).departureStay
+            const info = getDayStays(trip.stops, focusedDay)
+            const dStay = info.departureStay
+            const eStay = info.eveningStay && info.eveningStay.id !== dStay?.id ? info.eveningStay : null
             const dCross = getDayTransits(trip.stops, focusedDay).filter((t) => {
               const [s, e] = getTransitSpan(t)
               return e > s
             })
-            if (!dStay && dCross.length === 0) return null
+            if (!dStay && !eStay && dCross.length === 0) return null
             return (
               <div className="cal-allday-bar">
                 {dStay && (
@@ -252,9 +254,21 @@ export function ScheduleView({
                     className="cal-stay-strip"
                     onClick={() => onEditStop(dStay)}
                   >
-                    ⌂ 住宿：{dStay.title}
+                    ⌂ {eStay ? '退房' : '住宿'}：{dStay.title}
                     {getStayNights(dStay) > 0
                       ? `（D${getStayRange(dStay)[0] + 1}–D${getStayRange(dStay)[1] + 1} · ${getStayNights(dStay)}晚）`
+                      : ''}
+                  </button>
+                )}
+                {eStay && (
+                  <button
+                    type="button"
+                    className="cal-stay-strip"
+                    onClick={() => onEditStop(eStay)}
+                  >
+                    ⌂ 入住：{eStay.title}
+                    {getStayNights(eStay) > 0
+                      ? `（D${getStayRange(eStay)[0] + 1}–D${getStayRange(eStay)[1] + 1} · ${getStayNights(eStay)}晚）`
                       : ''}
                   </button>
                 )}
@@ -398,19 +412,37 @@ export function ScheduleView({
                           Day {tripDayIdx + 1}
                         </span>
                         {(() => {
-                          const wStay = getDayStays(trip.stops, tripDayIdx).departureStay
-                          return wStay ? (
-                            <div
-                              className="cal-stay-chip"
-                              title={`住宿：${wStay.title}（点击编辑）`}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onEditStop(wStay)
-                              }}
-                            >
-                              ⌂ {wStay.title}
-                            </div>
-                          ) : null
+                          const info = getDayStays(trip.stops, tripDayIdx)
+                          const wStay = info.departureStay
+                          const wIn = info.eveningStay && info.eveningStay.id !== wStay?.id ? info.eveningStay : null
+                          return (
+                            <>
+                              {wStay && (
+                                <div
+                                  className="cal-stay-chip"
+                                  title={`${wIn ? '退房' : '住宿'}：${wStay.title}（点击编辑）`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    onEditStop(wStay)
+                                  }}
+                                >
+                                  ⌂ {wIn ? `退：${wStay.title}` : wStay.title}
+                                </div>
+                              )}
+                              {wIn && (
+                                <div
+                                  className="cal-stay-chip"
+                                  title={`入住：${wIn.title}（点击编辑）`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    onEditStop(wIn)
+                                  }}
+                                >
+                                  ⌂ 入：{wIn.title}
+                                </div>
+                              )}
+                            </>
+                          )
                         })()}
                       </>
                     ) : (

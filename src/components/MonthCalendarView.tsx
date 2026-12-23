@@ -82,7 +82,12 @@ export function MonthCalendarView({ trip, onJumpToDay }: MonthCalendarViewProps)
         {cells.map((cell) => {
           const dayIdx = diffDays(trip.startDate, cell.dateStr)
           const inTrip = dayIdx >= 0 && dayIdx < trip.days
-          const dayStay = inTrip ? getDayStays(trip.stops, dayIdx).departureStay : null
+          const stayInfo = inTrip ? getDayStays(trip.stops, dayIdx) : null
+          const dayStay = stayInfo?.departureStay || null
+          const eveStay =
+            stayInfo?.eveningStay && stayInfo.eveningStay.id !== dayStay?.id
+              ? stayInfo.eveningStay
+              : null
           const stops = inTrip
             ? trip.stops
                 .filter((s) => s.dayIndex === dayIdx && (isSightStop(s) || s.category === 'transit'))
@@ -112,12 +117,17 @@ export function MonthCalendarView({ trip, onJumpToDay }: MonthCalendarViewProps)
               </div>
 
               {dayStay && (
-                <div className="cal-stay-chip month" title={`住宿：${dayStay.title}`}>
-                  ⌂ {dayStay.title}
+                <div className="cal-stay-chip month" title={`${eveStay ? '退房' : '住宿'}：${dayStay.title}`}>
+                  ⌂ {eveStay ? `退：${dayStay.title}` : dayStay.title}
+                </div>
+              )}
+              {eveStay && (
+                <div className="cal-stay-chip month" title={`入住：${eveStay.title}`}>
+                  ⌂ 入：{eveStay.title}
                 </div>
               )}
 
-              {stops.slice(0, dayStay ? 2 : 3).map((s) => (
+              {stops.slice(0, dayStay && eveStay ? 1 : dayStay ? 2 : 3).map((s) => (
                 <div
                   key={s.id}
                   className="month-stop-chip"

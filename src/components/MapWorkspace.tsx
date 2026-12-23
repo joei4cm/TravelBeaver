@@ -527,7 +527,16 @@ export function MapWorkspace({
                       onDragLeave={() => setDragOverDay(null)}
                       onDrop={(e) => {
                         e.preventDefault()
-                        if (draggingId) onMoveStopToDay(draggingId, d)
+                        const rawPlace = e.dataTransfer.getData('application/x-tb-place')
+                        if (rawPlace) {
+                          try {
+                            onQuickAddPlace(JSON.parse(rawPlace) as ExplorePlace, d)
+                          } catch {
+                            // ignore invalid payload
+                          }
+                        } else if (draggingId) {
+                          onMoveStopToDay(draggingId, d)
+                        }
                         setDraggingId(null)
                         setDragOverDay(null)
                       }}
@@ -554,7 +563,16 @@ export function MapWorkspace({
                 onDragLeave={() => setDragOverDay(null)}
                 onDrop={(e) => {
                   e.preventDefault()
-                  if (draggingId) onMoveStopToDay(draggingId, -1)
+                  const rawPlace = e.dataTransfer.getData('application/x-tb-place')
+                  if (rawPlace) {
+                    try {
+                      onQuickAddPlace(JSON.parse(rawPlace) as ExplorePlace, -1)
+                    } catch {
+                      // ignore invalid payload
+                    }
+                  } else if (draggingId) {
+                    onMoveStopToDay(draggingId, -1)
+                  }
                   setDraggingId(null)
                   setDragOverDay(null)
                 }}
@@ -695,12 +713,39 @@ export function MapWorkspace({
                       : depIsCheckIn
                         ? `入住${depStay?.startTime ? ` ${depStay.startTime}` : ''}`
                         : '出发住宿'
+                    const isSwitchHotelDay =
+                      Boolean(depStay && eveStay && depStay.id !== eveStay.id)
                     const showReturnRow =
                       Boolean(eveStay) &&
+                      !isSwitchHotelDay &&
                       dayStops.length > 0 &&
                       !(eveStay && getStayRange(eveStay)[1] === d && getStayNights(eveStay) > 0)
                     return (
-                      <div key={d} className="mw-day-section">
+                      <div
+                        key={d}
+                        className={`mw-day-section ${dragOverDay === d ? 'drop-over' : ''}`}
+                        onDragOver={(e) => {
+                          e.preventDefault()
+                          if (dragOverDay !== d) setDragOverDay(d)
+                        }}
+                        onDragLeave={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                            setDragOverDay(null)
+                          }
+                        }}
+                        onDrop={(e) => {
+                          const rawPlace = e.dataTransfer.getData('application/x-tb-place')
+                          if (rawPlace) {
+                            e.preventDefault()
+                            try {
+                              onQuickAddPlace(JSON.parse(rawPlace) as ExplorePlace, d)
+                            } catch {
+                              // ignore invalid payload
+                            }
+                            setDragOverDay(null)
+                          }
+                        }}
+                      >
                         {activeDay === 'all' && (
                           <div className="mw-day-section-head">
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -898,7 +943,33 @@ export function MapWorkspace({
                             )
                           })}
                         </div>
-                        {showReturnRow && eveStay && (
+                        {isSwitchHotelDay && eveStay ? (
+                          <div
+                            className={`stay-banner-row ${selectedStopId === eveStay.id ? 'selected' : ''}`}
+                            style={{ marginTop: 6, marginBottom: 0 }}
+                            onClick={() => onSelectStop(eveStay.id)}
+                          >
+                            <BedDouble size={13.5} style={{ color: '#2D5A4A', flexShrink: 0 }} />
+                            <div className="stay-banner-main">
+                              <span className="stay-banner-title">{eveStay.title}</span>
+                              <span className="stay-banner-meta">
+                                入住{eveStay.startTime ? ` ${eveStay.startTime}` : ''}
+                                {getStayNights(eveStay) > 0 ? ` · ${getStayNights(eveStay)}晚` : ''}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="mw-inline-btn"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onEditStop(eveStay)
+                              }}
+                              title="编辑入住住宿"
+                            >
+                              <Pencil size={11.5} />
+                            </button>
+                          </div>
+                        ) : showReturnRow && eveStay ? (
                           <div
                             className="stay-return-row"
                             onClick={() => onSelectStop(eveStay.id)}
@@ -906,7 +977,7 @@ export function MapWorkspace({
                             <CornerDownLeft size={12} />
                             <span>返回 {eveStay.title}</span>
                           </div>
-                        )}
+                        ) : null}
                       </div>
                     )
                   })}

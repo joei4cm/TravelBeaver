@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Eye,
   Flag,
+  GripVertical,
   MapPinPlus,
   Maximize2,
   Minimize2,
@@ -1070,8 +1071,42 @@ export function MapView({
       })()}
 
       {/* Tap / click quick action card — snaps to real POIs and works identically on touchscreens & desktop */}
-      {!compact && selectedPoint && (
-        <div className="map-place-card" role="dialog" aria-label={selectedPoint.label || '地图选点'}>
+      {!compact && selectedPoint && (() => {
+        const buildDragPayload = (pt: {
+          lat: number
+          lng: number
+          label?: string
+          address?: string
+          category?: PlaceCategory
+          rating?: number
+        }): ExplorePlace => ({
+          id: `map-${Date.now().toString(36)}`,
+          title: pt.label || '地图选点',
+          subtitle: pt.address || '',
+          category: pt.category || 'sight',
+          lat: pt.lat,
+          lng: pt.lng,
+          address: pt.address,
+          rating: pt.rating,
+          audiences: ['solo', 'couple'],
+          notes: pt.address || '',
+          source: 'osm_live',
+        })
+        return (
+        <div
+          className="map-place-card"
+          role="dialog"
+          aria-label={selectedPoint.label || '地图选点'}
+          draggable={!selectedPoint.loading}
+          onDragStart={(e) => {
+            if (selectedPoint.loading) return
+            e.dataTransfer.effectAllowed = 'copy'
+            e.dataTransfer.setData(
+              'application/x-tb-place',
+              JSON.stringify(buildDragPayload(selectedPoint)),
+            )
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1089,6 +1124,11 @@ export function MapView({
                 {selectedPoint.rating && (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11, color: '#B87D3B', fontWeight: 600 }}>
                     <Star size={11} fill="#B87D3B" /> {selectedPoint.rating}
+                  </span>
+                )}
+                {!selectedPoint.loading && (
+                  <span className="map-drag-pill" title="拖到左侧某一天或想去清单">
+                    <GripVertical size={11} /> 拖到左侧日程
                   </span>
                 )}
               </div>
@@ -1125,7 +1165,7 @@ export function MapView({
           {selectedPoint.nearby && selectedPoint.nearby.length > 1 && (
             <div className="map-nearby-wrap">
               <div className="map-nearby-label">
-                附近候选地点（{selectedPoint.nearby.length}）
+                附近候选地点（{selectedPoint.nearby.length}）· 可拖到左侧日程
               </div>
               <div className="map-nearby-list" role="listbox" aria-label="附近候选地点">
                 {selectedPoint.nearby.map((p) => {
@@ -1137,6 +1177,12 @@ export function MapView({
                       type="button"
                       role="option"
                       aria-selected={isActive}
+                      draggable
+                      onDragStart={(e) => {
+                        e.stopPropagation()
+                        e.dataTransfer.effectAllowed = 'copy'
+                        e.dataTransfer.setData('application/x-tb-place', JSON.stringify(p))
+                      }}
                       className={`map-nearby-item ${isActive ? 'active' : ''}`}
                       onClick={() =>
                         setSelectedPoint((prev) =>
@@ -1240,7 +1286,8 @@ export function MapView({
             </a>
           </div>
         </div>
-      )}
+        )
+      })()}
 
       {/* Custom A → B route bar when both origin & destination are set */}
       {!compact && (originPt || destPt) && (

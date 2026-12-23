@@ -3868,4 +3868,37 @@ img {
   border-color: rgba(124, 212, 189, 0.32);
 }
 
+.mw-day-section.drop-over {
+  border-radius: var(--radius-md);
+  outline: 2px dashed var(--accent-terracotta);
+  outline-offset: 4px;
+  background: var(--accent-terracotta-soft);
+}
+
+.map-drag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-full);
+  background: var(--bg-canvas);
+  border: 1px dashed var(--border-strong);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: grab;
+  user-select: none;
+  flex-shrink: 0;
+}
+.map-drag-pill:active {
+  cursor: grabbing;
+}
+@media (max-width: 768px) {
+  .map-drag-pill {
+    display: none;
+  }
+}
+
+
 
