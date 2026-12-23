@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import type {
+  DetailedRouteOption,
   ExplorePlace,
   MapEngine,
   PlaceCategory,
@@ -35,6 +36,7 @@ import { searchNearbyGooglePlaces } from '../utils/googleMapsApi'
 import {
   buildGoogleMapsDirectionsUrl,
   computeBearingDeg,
+  fetchDetailedRouteOptions,
   fetchRoadRoute,
   formatRouteDuration,
   snapToNearestRoad,
@@ -221,21 +223,62 @@ export function MapView({
     title: string
     distanceKm: number
     durationMin: number
+    waypoints: TravelStop[]
+    options: DetailedRouteOption[]
+    loading: boolean
+    selectedOptionId: string | null
   } | null>(null)
+  const routeDetailReqRef = useRef(0)
+
+  const loadPopoverDetails = (waypoints: TravelStop[], mode: TravelMode, reqTitle: string) => {
+    const rid = ++routeDetailReqRef.current
+    setRoutePopover((prev) =>
+      prev && prev.title === reqTitle
+        ? { ...prev, loading: true, options: [], selectedOptionId: null }
+        : prev,
+    )
+    fetchDetailedRouteOptions(waypoints, mode).then((opts) => {
+      if (routeDetailReqRef.current !== rid) return
+      setRoutePopover((prev) =>
+        prev
+          ? {
+              ...prev,
+              loading: false,
+              options: opts,
+              selectedOptionId: opts[0]?.id || null,
+              distanceKm: opts[0]?.distanceKm ?? prev.distanceKm,
+              durationMin: opts[0]?.durationMin ?? prev.durationMin,
+            }
+          : prev,
+      )
+    })
+  }
 
   const openRoutePopover = (
     e: L.LeafletMouseEvent,
     title: string,
     distanceKm: number,
     durationMin: number,
+    waypoints: TravelStop[],
   ) => {
     const rect = wrapperRef.current?.getBoundingClientRect()
     if (!rect) return
-    const x = Math.min(Math.max(12, e.originalEvent.clientX - rect.left - 118), Math.max(12, rect.width - 248))
-    const y = Math.min(Math.max(60, e.originalEvent.clientY - rect.top - 122), Math.max(60, rect.height - 150))
+    const x = Math.min(Math.max(12, e.originalEvent.clientX - rect.left - 160), Math.max(12, rect.width - 332))
+    const y = Math.min(Math.max(58, e.originalEvent.clientY - rect.top - 100), Math.max(58, rect.height - 340))
     setContextMenu(null)
     setSelectedPoint(null)
-    setRoutePopover({ x, y, title, distanceKm, durationMin })
+    setRoutePopover({
+      x,
+      y,
+      title,
+      distanceKm,
+      durationMin,
+      waypoints,
+      options: [],
+      loading: true,
+      selectedOptionId: null,
+    })
+    loadPopoverDetails(waypoints, travelMode, title)
   }
   const [streetViewTarget, setStreetViewTarget] = useState<{
     lat: number
@@ -703,6 +746,7 @@ export function MapView({
               `${originPt.label || '起点'} → ${destPt.label || '终点'}`,
               res.distanceKm,
               res.durationMin,
+              tempStops,
             )
           })
           hit.bindTooltip(`点击切换交通方式（当前：${TRAVEL_MODE_META[travelMode].label}）`, {
@@ -892,7 +936,7 @@ export function MapView({
             ]
           }
         }
-        return { dayIdx, result, returnCoords }
+        return { dayIdx, result, returnCoords, waypoints }
       }),
     ).then((results) => {
       if (requestIdRef.current !== reqId || !routeLayerRef.current) return
@@ -903,7 +947,7 @@ export function MapView({
       const allLegs = []
       let anyFallback = false
 
-      for (const { dayIdx, result, returnCoords } of results) {
+      for (const { dayIdx, result, returnCoords, waypoints } of results) {
         totalDistance += result.distanceKm
         totalDuration += result.durationMin
         allLegs.push(...result.legs)
@@ -940,9 +984,9 @@ export function MapView({
           }).addTo(routeLayerRef.current)
           hit.on('click', (e: L.LeafletMouseEvent) => {
             L.DomEvent.stopPropagation(e)
-            openRoutePopover(e, `Day ${dayIdx + 1} 路线`, result.distanceKm, result.durationMin)
+            openRoutePopover(e, `Day ${dayIdx + 1} 路线`, result.distanceKm, result.durationMin, waypoints)
           })
-          hit.bindTooltip(`点击切换交通方式（当前：${modeMeta.label}）`, {
+          hit.bindTooltip(`点击查看路线详情与切换交通方式`, {
             sticky: true,
             direction: 'top',
           })
@@ -1496,13 +1540,13 @@ export function MapView({
         </div>
       )}
 
-      {/* Floating transport mode selector popover when clicking any route on the map */}
+      {/* Floating route detail card when clicking any route on the map */}
       {!compact && routePopover && onChangeTravelMode && (
         <div
-          className="route-mode-popover"
+          className="route-mode-popover expanded"
           style={{ left: routePopover.x, top: routePopover.y }}
           role="dialog"
-          aria-label="选择交通方式"
+          aria-label="路线详情与交通方式"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="route-mode-pop-head">
@@ -1516,17 +1560,18 @@ export function MapView({
             <button
               type="button"
               className="icon-btn"
-              style={{ width: 22, height: 22, flexShrink: 0 }}
+              style={{ width: 24, height: 24, flexShrink: 0 }}
               onClick={() => setRoutePopover(null)}
-              aria-label="关闭交通方式选择"
+              aria-label="关闭路线卡片"
             >
               <X size={13} />
             </button>
           </div>
+
           <div className="route-mode-grid">
             {(
               [
-                { id: 'transit', label: '公交/轨道', icon: TrainFront },
+                { id: 'transit', label: '公交', icon: TrainFront },
                 { id: 'driving', label: '自驾', icon: Car },
                 { id: 'walking', label: '步行', icon: Footprints },
                 { id: 'cycling', label: '骑行', icon: Bike },
@@ -1542,15 +1587,107 @@ export function MapView({
                   style={isActive ? { background: meta.color } : undefined}
                   onClick={() => {
                     onChangeTravelMode(id)
-                    setRoutePopover(null)
+                    loadPopoverDetails(routePopover.waypoints, id, routePopover.title)
                   }}
                 >
-                  <Icon size={13.5} />
+                  <Icon size={13} />
                   <span>{label}</span>
                 </button>
               )
             })}
           </div>
+
+          <div className="route-options-wrap">
+            {routePopover.loading ? (
+              <div className="route-detail-empty">正在规划详细路线与换乘…</div>
+            ) : routePopover.options.length === 0 ? (
+              <div className="route-detail-empty">暂无详细路线数据</div>
+            ) : (
+              routePopover.options.map((opt) => {
+                const isSelected = routePopover.selectedOptionId === opt.id
+                return (
+                  <div
+                    key={opt.id}
+                    className={`route-opt-card ${isSelected ? 'active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="route-opt-head"
+                      onClick={() =>
+                        setRoutePopover((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                selectedOptionId: prev.selectedOptionId === opt.id ? null : opt.id,
+                                distanceKm: opt.distanceKm,
+                                durationMin: opt.durationMin,
+                              }
+                            : prev,
+                        )
+                      }
+                    >
+                      <div style={{ minWidth: 0, textAlign: 'left' }}>
+                        <div className="route-opt-title">{opt.label}</div>
+                        <div className="route-opt-summary">{opt.summary}</div>
+                      </div>
+                      <div className="route-opt-meta tabular-nums">
+                        <span className="route-opt-dur">{formatRouteDuration(opt.durationMin)}</span>
+                        <span className="route-opt-dist">{opt.distanceKm.toFixed(1)} km</span>
+                      </div>
+                    </button>
+
+                    {isSelected && opt.steps.length > 0 && (
+                      <div className="route-steps-list">
+                        {opt.steps.map((st, idx) => (
+                          <div key={idx} className="route-step-item">
+                            <span
+                              className="route-step-dot"
+                              style={{
+                                background:
+                                  st.mode === 'transit'
+                                    ? st.lineColor || '#2563EB'
+                                    : st.mode === 'walk'
+                                      ? '#2D5A4A'
+                                      : '#64748B',
+                              }}
+                            />
+                            <div className="route-step-body">
+                              <div className="route-step-text">
+                                {st.lineName && (
+                                  <span
+                                    className="route-line-badge"
+                                    style={{ background: st.lineColor || '#2563EB' }}
+                                  >
+                                    {st.lineName}
+                                  </span>
+                                )}
+                                <span>{st.instruction}</span>
+                              </div>
+                              <div className="route-step-meta tabular-nums">
+                                {st.departureStop && st.arrivalStop
+                                  ? `${st.departureStop} → ${st.arrivalStop}${st.numStops ? `（${st.numStops}站）` : ''}`
+                                  : [st.distanceText, st.durationText].filter(Boolean).join(' · ')}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })
+            )}
+          </div>
+
+          <a
+            href={buildGoogleMapsDirectionsUrl(routePopover.waypoints, travelMode)}
+            target="_blank"
+            rel="noreferrer"
+            className="btn btn-primary btn-sm"
+            style={{ width: '100%', justifyContent: 'center', height: 32, fontSize: 12 }}
+          >
+            在 Google Maps 查看实时导航 / 换乘 <ExternalLink size={12} />
+          </a>
         </div>
       )}
 

@@ -251,3 +251,218 @@ export async function snapToNearestRoad(
   }
 }
 
+function formatStepDist(meters: number): string {
+  if (!Number.isFinite(meters) || meters <= 0) return ''
+  return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`
+}
+
+function formatOsrmManeuver(step: {
+  name?: string
+  maneuver?: { type?: string; modifier?: string }
+  distance?: number
+}): string {
+  const type = step.maneuver?.type || ''
+  const mod = step.maneuver?.modifier || ''
+  const name = step.name?.trim()
+  const road = name ? `「${name}」` : '前方道路'
+  if (type === 'depart') return `从起点出发，沿${road}`
+  if (type === 'arrive') return '抵达目的地'
+  if (type === 'roundabout' || type === 'rotary') return `经环岛驶入${road}`
+  if (type === 'merge') return `汇入${road}`
+  if (type === 'fork') return mod.includes('left') ? `靠左进入${road}` : `靠右进入${road}`
+  if (mod.includes('sharp left') || mod === 'left') return `左转进入${road}`
+  if (mod.includes('sharp right') || mod === 'right') return `右转进入${road}`
+  if (mod.includes('slight left')) return `靠左前方进入${road}`
+  if (mod.includes('slight right')) return `靠右前方进入${road}`
+  if (mod === 'uturn') return `掉头进入${road}`
+  return name ? `沿${road}继续直行` : '继续直行'
+}
+
+function stripHtmlTags(s: string): string {
+  return s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Fetches selectable route options + step-by-step instructions (including real
+ * transit line names & transfer details via Google DirectionsService when
+ * available, or OSRM turn-by-turn steps with alternatives as a reliable fallback).
+ */
+export async function fetchDetailedRouteOptions(
+  waypoints: TravelStop[],
+  mode: TravelMode,
+): Promise<import('../types/travel').DetailedRouteOption[]> {
+  if (waypoints.length < 2) return []
+
+  // Try real Google Directions TRANSIT for exact line names & transfer steps
+  if (mode === 'transit' && typeof window !== 'undefined') {
+    const gm = (window as any).google?.maps
+    if (gm?.DirectionsService) {
+      try {
+        const origin = { lat: waypoints[0].lat, lng: waypoints[0].lng }
+        const destination = {
+          lat: waypoints[waypoints.length - 1].lat,
+          lng: waypoints[waypoints.length - 1].lng,
+        }
+        const mid = waypoints.slice(1, -1).map((w) => ({
+          location: { lat: w.lat, lng: w.lng },
+          stopover: true,
+        }))
+        const svc = new gm.DirectionsService()
+        const resp: any = await new Promise((resolve, reject) => {
+          svc.route(
+            {
+              origin,
+              destination,
+              waypoints: mid.length > 0 && mid.length <= 8 ? mid : undefined,
+              travelMode: gm.TravelMode?.TRANSIT || 'TRANSIT',
+              provideRouteAlternatives: mid.length === 0,
+            },
+            (res: any, status: string) => {
+              if (status === 'OK' && res?.routes?.length) resolve(res)
+              else reject(new Error(status))
+            },
+          )
+        })
+        return (resp.routes as any[]).slice(0, 3).map((r, rIdx) => {
+          let totalM = 0
+          let totalSec = 0
+          const steps: import('../types/travel').RouteStep[] = []
+          const lineNames: string[] = []
+          for (const leg of r.legs || []) {
+            totalM += leg.distance?.value || 0
+            totalSec += leg.duration?.value || 0
+            for (const st of leg.steps || []) {
+              const isTransit = st.travel_mode === 'TRANSIT' && st.transit
+              if (isTransit) {
+                const ln =
+                  st.transit.line?.short_name ||
+                  st.transit.line?.name ||
+                  '公交/轨道'
+                lineNames.push(ln)
+                steps.push({
+                  instruction: stripHtmlTags(st.instructions || `乘坐 ${ln}`),
+                  distanceText: st.distance?.text || formatStepDist(st.distance?.value || 0),
+                  durationText: st.duration?.text || '',
+                  mode: 'transit',
+                  lineName: ln,
+                  lineColor: st.transit.line?.color || '#2563EB',
+                  numStops: st.transit.num_stops || undefined,
+                  departureStop: st.transit.departure_stop?.name || undefined,
+                  arrivalStop: st.transit.arrival_stop?.name || undefined,
+                })
+              } else {
+                steps.push({
+                  instruction: stripHtmlTags(st.instructions || '步行'),
+                  distanceText: st.distance?.text || formatStepDist(st.distance?.value || 0),
+                  durationText: st.duration?.text || '',
+                  mode: 'walk',
+                })
+              }
+            }
+          }
+          return {
+            id: `g-tr-${rIdx}`,
+            label: `方案 ${rIdx + 1}`,
+            summary: lineNames.length > 0 ? lineNames.join(' → ') : r.summary || '步行 / 公共交通',
+            distanceKm: Math.round((totalM / 1000) * 10) / 10,
+            durationMin: Math.max(1, Math.round(totalSec / 60)),
+            source: 'google_transit' as const,
+            steps,
+          }
+        })
+      } catch {
+        // Fall through cleanly to OSRM steps below
+      }
+    }
+  }
+
+  // OSRM detailed steps + alternatives
+  const meta = TRAVEL_MODE_META[mode]
+  const coordParam = waypoints.map((s) => `${s.lng},${s.lat}`).join(';')
+  const allowAlt = waypoints.length === 2 ? 'true' : 'false'
+  const url = `https://router.project-osrm.org/route/v1/${meta.osrmProfile}/${coordParam}?overview=false&steps=true&alternatives=${allowAlt}`
+
+  try {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 5500)
+    const res = await fetch(url, { signal: ctrl.signal })
+    clearTimeout(timer)
+    if (!res.ok) throw new Error('osrm error')
+    const data = await res.json()
+    const routes = (data?.routes || []).slice(0, 3)
+    if (!routes.length) throw new Error('empty routes')
+
+    return routes.map((r: any, rIdx: number) => {
+      const km = Math.round((r.distance / 1000) * 10) / 10
+      const rawMin = Math.round(r.duration / 60)
+      const durMin =
+        mode === 'transit'
+          ? Math.max(5, Math.round(rawMin * 1.35 + (waypoints.length - 1) * 4))
+          : mode === 'walking'
+            ? Math.max(2, Math.round((km / 4.5) * 60))
+            : mode === 'cycling'
+              ? Math.max(2, Math.round((km / 14.5) * 60))
+              : Math.max(2, rawMin)
+
+      const stepMode: import('../types/travel').RouteStep['mode'] =
+        mode === 'walking' ? 'walk' : mode === 'cycling' ? 'cycle' : mode === 'transit' ? 'transit' : 'drive'
+
+      const steps: import('../types/travel').RouteStep[] = []
+      ;(r.legs || []).forEach((leg: any, legIdx: number) => {
+        if ((r.legs || []).length > 1) {
+          steps.push({
+            instruction: `第 ${legIdx + 1} 段：${waypoints[legIdx]?.title || ''} → ${waypoints[legIdx + 1]?.title || ''}`,
+            distanceText: formatStepDist(leg.distance || 0),
+            durationText: formatRouteDuration(Math.max(1, Math.round((leg.duration || 0) / 60))),
+            mode: stepMode,
+          })
+        }
+        const legSteps = (leg.steps || []) as any[]
+        for (const st of legSteps.slice(0, 12)) {
+          if (st.distance < 15 && st.maneuver?.type !== 'arrive' && st.maneuver?.type !== 'depart') {
+            continue
+          }
+          steps.push({
+            instruction: formatOsrmManeuver(st),
+            distanceText: formatStepDist(st.distance || 0),
+            durationText: st.duration >= 60 ? `${Math.round(st.duration / 60)}分` : '',
+            mode: stepMode,
+          })
+        }
+      })
+
+      return {
+        id: `osrm-${mode}-${rIdx}`,
+        label: routes.length > 1 ? `方案 ${rIdx + 1}` : meta.label,
+        summary:
+          mode === 'transit'
+            ? '道路走廊估算（点击下方查看实时换乘）'
+            : `${waypoints[0]?.title || '起点'} → ${waypoints[waypoints.length - 1]?.title || '终点'}`,
+        distanceKm: km,
+        durationMin: durMin,
+        source: 'osrm' as const,
+        steps,
+      }
+    })
+  } catch {
+    const fb = buildFallbackRoute(waypoints, mode)
+    return [
+      {
+        id: `est-${mode}`,
+        label: meta.label,
+        summary: `${waypoints[0]?.title || '起点'} → ${waypoints[waypoints.length - 1]?.title || '终点'}`,
+        distanceKm: fb.distanceKm,
+        durationMin: fb.durationMin,
+        source: 'estimate',
+        steps: fb.legs.map((l) => ({
+          instruction: `${l.fromTitle} → ${l.toTitle}`,
+          distanceText: `${l.distanceKm} km`,
+          durationText: formatRouteDuration(l.durationMin),
+          mode: mode === 'walking' ? 'walk' : mode === 'cycling' ? 'cycle' : mode === 'transit' ? 'transit' : 'drive',
+        })),
+      },
+    ]
+  }
+}
+
+

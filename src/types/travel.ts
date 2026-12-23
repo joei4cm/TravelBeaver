@@ -115,6 +115,28 @@ export interface ExplorePlace {
   distanceKm?: number
 }
 
+export interface RouteStep {
+  instruction: string
+  distanceText: string
+  durationText: string
+  mode: 'walk' | 'transit' | 'drive' | 'cycle'
+  lineName?: string
+  lineColor?: string
+  numStops?: number
+  departureStop?: string
+  arrivalStop?: string
+}
+
+export interface DetailedRouteOption {
+  id: string
+  label: string
+  summary: string
+  distanceKm: number
+  durationMin: number
+  source: 'google_transit' | 'osrm' | 'estimate'
+  steps: RouteStep[]
+}
+
 export interface RouteLeg {
   fromTitle: string
   toTitle: string
