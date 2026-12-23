@@ -413,11 +413,13 @@ export async function runGroundedAiPlanner(
   const compactStops = activeTrip.stops.map((s) => ({
     id: s.id,
     dayIndex: s.dayIndex,
+    endDayIndex: s.endDayIndex,
     startTime: s.startTime,
     endTime: s.endTime,
     durationMinutes: s.durationMinutes,
     title: s.title,
     category: s.category,
+    transitType: s.transitType,
     status: s.status,
     notes: s.notes ? s.notes.slice(0, 120) : undefined,
     assignees: s.assignees,
@@ -522,8 +524,42 @@ export async function runGroundedAiPlanner(
   }>(stage2Raw)
 
   if (!parsed) {
+    if (stage2Raw.trim()) {
+      return {
+        reply: stage2Raw.trim(),
+        action: 'none',
+        searchedPlacesCount: verifiedPlaces.length,
+      }
+    }
+    // Retry once in natural-language advisory mode (no json_object constraint)
+    onProgress?.('小狸正在为你整理贴心建议…')
+    const adviceRaw = await callLlmViaWorker(
+      [
+        {
+          role: 'system',
+          content:
+            '你是海狸旅行的贴心旅行规划师「小狸」。请直接用清晰、友好、分段简洁的中文回答用户问题，并结合当前行程给出可执行建议（如换酒店行李寄存、孩子休息节奏、交通衔接、用餐安排等）。不需要输出 JSON。',
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            userRequest: userPrompt,
+            currentTrip: {
+              title: activeTrip.title,
+              region: activeTrip.region,
+              startDate: activeTrip.startDate,
+              days: activeTrip.days,
+              stops: compactStops,
+            },
+          }),
+        },
+      ],
+      { json: false, temperature: 0.5, maxTokens: 2000 },
+    )
     return {
-      reply: stage2Raw || '小狸暂未生成有效方案，请换种说法再试一次。',
+      reply:
+        adviceRaw.trim() ||
+        '当前模型返回了空内容，建议到「设置 → AI 模型配置」切换其他模型（如 gpt-4o / claude-sonnet / gemini）后重试。',
       action: 'none',
       searchedPlacesCount: verifiedPlaces.length,
     }

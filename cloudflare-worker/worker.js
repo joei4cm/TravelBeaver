@@ -753,28 +753,43 @@ export default {
           model: cfg.model,
           messages,
           temperature: typeof body?.temperature === 'number' ? body.temperature : 0.4,
-          max_tokens: typeof body?.maxTokens === 'number' ? body.maxTokens : 2200,
+          max_tokens: typeof body?.maxTokens === 'number' ? body.maxTokens : 3000,
         }
         if (body?.responseFormat === 'json_object') {
           payload.response_format = { type: 'json_object' }
         }
 
-        let upstream = await fetch(endpoint, {
-          method: 'POST',
-          headers: reqHeaders,
-          body: JSON.stringify(payload),
-        })
-        let rawText = await upstream.text()
-
-        // Gracefully retry once without response_format if a model rejects json_object
-        if (!upstream.ok && payload.response_format && upstream.status === 400) {
-          delete payload.response_format
-          upstream = await fetch(endpoint, {
+        const sendUpstream = async () => {
+          const r = await fetch(endpoint, {
             method: 'POST',
             headers: reqHeaders,
             body: JSON.stringify(payload),
           })
-          rawText = await upstream.text()
+          const t = await r.text()
+          return { r, t }
+        }
+
+        let { r: upstream, t: rawText } = await sendUpstream()
+
+        // Gracefully retry when models reject response_format, temperature, or max_tokens
+        if (!upstream.ok && (upstream.status === 400 || upstream.status === 422)) {
+          let retried = false
+          if (payload.response_format) {
+            delete payload.response_format
+            retried = true
+          }
+          if (/temperature/i.test(rawText) && payload.temperature !== undefined) {
+            delete payload.temperature
+            retried = true
+          }
+          if (/max_completion_tokens/i.test(rawText) && payload.max_tokens !== undefined) {
+            payload.max_completion_tokens = payload.max_tokens
+            delete payload.max_tokens
+            retried = true
+          }
+          if (retried) {
+            ;({ r: upstream, t: rawText } = await sendUpstream())
+          }
         }
 
         if (!upstream.ok) {
@@ -788,11 +803,25 @@ export default {
           return jsonResponse({ error: errMsg, status: upstream.status }, allowedOrigin, 502)
         }
         const data = JSON.parse(rawText)
-        const content = data?.choices?.[0]?.message?.content || ''
+        const msg = data?.choices?.[0]?.message || {}
+        let content = ''
+        if (typeof msg.content === 'string') {
+          content = msg.content
+        } else if (Array.isArray(msg.content)) {
+          content = msg.content
+            .map((part) => (typeof part === 'string' ? part : part?.text || ''))
+            .join('')
+        } else if (typeof data?.choices?.[0]?.text === 'string') {
+          content = data.choices[0].text
+        }
+        if (!content.trim() && typeof msg.reasoning_content === 'string') {
+          content = msg.reasoning_content
+        }
         return jsonResponse(
           {
             content,
             model: data?.model || cfg.model,
+            finishReason: data?.choices?.[0]?.finish_reason || null,
             usage: data?.usage || null,
           },
           allowedOrigin,
