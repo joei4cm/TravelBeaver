@@ -293,6 +293,9 @@ export function MapWorkspace({
             setPanelCollapsed(false)
             setMobileSheetExpanded(true)
           }}
+          onClearSelectedStop={() => onSelectStop('')}
+          onToggleStopDone={onToggleDone}
+          onEditStop={onEditStop}
           onPickCoordinate={(place) => onQuickAddPlace(place, -1)}
           mapEngine={mapEngine}
           travelMode={travelMode}

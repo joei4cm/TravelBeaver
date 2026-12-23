@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import {
+  CheckCircle2,
+  Circle,
+  Clock,
   Copy,
+  ExternalLink,
   Flag,
   MapPinPlus,
   Navigation,
+  Pencil,
   Star,
   Trash2,
   X,
@@ -17,7 +22,7 @@ import type {
   TravelMode,
   TravelStop,
 } from '../types/travel'
-import { CATEGORY_META, getDayColor } from '../utils/format'
+import { CATEGORY_META, formatCurrency, formatDuration, getDayColor, STATUS_META } from '../utils/format'
 import { searchNearbyGooglePlaces } from '../utils/googleMapsApi'
 import {
   buildGoogleMapsDirectionsUrl,
@@ -40,6 +45,9 @@ interface MapViewProps {
   } | null
   isMaximized?: boolean
   onSelectStop: (stopId: string) => void
+  onClearSelectedStop?: () => void
+  onToggleStopDone?: (stopId: string) => void
+  onEditStop?: (stop: TravelStop) => void
   onPickCoordinate?: (place: ExplorePlace) => void
   onCopyText?: (text: string) => void
   mapEngine?: MapEngine
@@ -158,6 +166,9 @@ export function MapView({
   focusPoint = null,
   isMaximized = false,
   onSelectStop,
+  onClearSelectedStop,
+  onToggleStopDone,
+  onEditStop,
   onPickCoordinate,
   onCopyText,
   mapEngine = 'google',
@@ -246,6 +257,7 @@ export function MapView({
       // Tap / left-click: snap to nearest real attraction, restaurant, or POI on the map
       map.on('click', (e: L.LeafletMouseEvent) => {
         setContextMenu(null)
+        onClearSelectedStop?.()
         const { lat, lng } = e.latlng
         setSelectedPoint({ lat, lng, label: '正在识别附近地点…', loading: true })
         reverseGeocode(lat, lng).then((info) => {
@@ -494,15 +506,14 @@ export function MapView({
 
         const marker = L.marker([stop.lat, stop.lng], { icon }).addTo(markersGroup)
         if (!compact) {
-          marker.bindPopup(
-            `<div style="min-width:185px">
-              <div style="font-size:11px;font-weight:600;color:${markerColor};margin-bottom:2px">Day ${stop.dayIndex + 1} · ${stop.startTime} · ${CATEGORY_META[stop.category].label}</div>
-              <div style="font-size:14px;font-weight:600;color:#1f2421;margin-bottom:4px">${stop.title}</div>
-              ${stop.notes ? `<div style="font-size:12px;color:#535954;line-height:1.45">${stop.notes}</div>` : ''}
-            </div>`,
-          )
+          marker.bindTooltip(stop.title, { direction: 'top', offset: [0, -28] })
         }
-        marker.on('click', () => onSelectStop(stop.id))
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e)
+          setContextMenu(null)
+          setSelectedPoint(null)
+          onSelectStop(stop.id)
+        })
       })
     })
 
@@ -627,31 +638,132 @@ export function MapView({
     setSelectedPoint(null)
   }
 
+  const activeStop =
+    !compact && !selectedPoint && selectedStopId
+      ? stops.find((s) => s.id === selectedStopId) || null
+      : null
+
   return (
     <div ref={wrapperRef} style={{ position: 'relative', flex: 1, width: '100%', height: '100%' }}>
       <div ref={containerRef} className="map-container" />
 
+      {/* Google Maps-style Place Detail Card for already-added itinerary stops */}
+      {activeStop && (() => {
+        const dayColor = getDayColor(activeStop.dayIndex)
+        const catMeta = CATEGORY_META[activeStop.category]
+        const stMeta = STATUS_META[activeStop.status]
+        const gmapsUrl =
+          activeStop.googleMapsUrl ||
+          `https://www.google.com/maps/search/?api=1&query=${activeStop.lat},${activeStop.lng}`
+        return (
+          <div className="map-place-card" role="dialog" aria-label={activeStop.title}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginBottom: 4 }}>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: '1px 7px',
+                      borderRadius: 'var(--radius-full)',
+                      background: dayColor,
+                      color: '#fff',
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                    }}
+                  >
+                    Day {activeStop.dayIndex + 1} · #{activeStop.order + 1}
+                  </span>
+                  <span className={`badge ${catMeta.bgClass}`} style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                    {catMeta.label}
+                  </span>
+                  <span className={`badge ${stMeta.badgeClass}`} style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                    {stMeta.label}
+                  </span>
+                </div>
+                <div className="map-place-title">{activeStop.title}</div>
+                {activeStop.subtitle && <div className="map-place-sub">{activeStop.subtitle}</div>}
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 26, height: 26, flexShrink: 0 }}
+                onClick={() => onClearSelectedStop?.()}
+                aria-label="关闭地点卡片"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--ink-secondary)' }}>
+              <span className="tabular-nums" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <Clock size={12.5} style={{ color: 'var(--accent-terracotta)' }} />
+                {activeStop.endTime
+                  ? `${activeStop.startTime}–${activeStop.endTime}`
+                  : `${activeStop.startTime} · ${formatDuration(activeStop.durationMinutes)}`}
+              </span>
+              {activeStop.cost ? (
+                <span className="tabular-nums" style={{ color: 'var(--ink-muted)' }}>
+                  {formatCurrency(activeStop.cost, activeStop.currency || 'JPY')}
+                </span>
+              ) : null}
+            </div>
+
+            {activeStop.address && (
+              <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', lineHeight: 1.4 }}>
+                {activeStop.address}
+              </div>
+            )}
+
+            {activeStop.notes && <div className="map-place-notes">{activeStop.notes}</div>}
+
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              {onToggleStopDone && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${activeStop.status === 'done' ? 'btn-secondary' : 'btn-primary'}`}
+                  style={{ height: 31, fontSize: 12, padding: '0 11px' }}
+                  onClick={() => onToggleStopDone(activeStop.id)}
+                >
+                  {activeStop.status === 'done' ? (
+                    <>
+                      <CheckCircle2 size={13} style={{ color: 'var(--accent-pine)' }} /> 已完成
+                    </>
+                  ) : (
+                    <>
+                      <Circle size={13} /> 标记完成
+                    </>
+                  )}
+                </button>
+              )}
+              {onEditStop && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ height: 31, fontSize: 12, padding: '0 10px' }}
+                  onClick={() => onEditStop(activeStop)}
+                >
+                  <Pencil size={12.5} /> 编辑
+                </button>
+              )}
+              <a
+                href={gmapsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-ghost btn-sm"
+                style={{ height: 31, fontSize: 12, padding: '0 9px', color: 'var(--accent-terracotta)' }}
+              >
+                导航 <ExternalLink size={12} />
+              </a>
+            </div>
+          </div>
+        )
+      })()}
+
       {/* Tap / click quick action card — snaps to real POIs and works identically on touchscreens & desktop */}
       {!compact && selectedPoint && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 56,
-            left: 12,
-            right: 12,
-            zIndex: 550,
-            maxWidth: 360,
-            padding: '11px 13px',
-            borderRadius: 'var(--radius-md)',
-            background: 'rgba(255, 253, 249, 0.98)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid var(--border-default)',
-            boxShadow: 'var(--shadow-lg)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 9,
-          }}
-        >
+        <div className="map-place-card" role="dialog" aria-label={selectedPoint.label || '地图选点'}>
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -784,6 +896,15 @@ export function MapView({
             >
               设为终点
             </button>
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${selectedPoint.lat},${selectedPoint.lng}`}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-ghost btn-sm"
+              style={{ height: 32, fontSize: 12, padding: '0 8px', color: 'var(--accent-terracotta)' }}
+            >
+              Google Maps <ExternalLink size={12} />
+            </a>
           </div>
         </div>
       )}
