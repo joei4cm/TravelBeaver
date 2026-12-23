@@ -45,7 +45,11 @@ export function loadUserTrips(userId: string): Trip[] {
     const raw = localStorage.getItem(`${KEY_TRIPS_PREFIX}${userId}`)
     if (!raw) return structuredClone(SEED_TRIPS)
     const parsed = JSON.parse(raw) as Trip[]
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : structuredClone(SEED_TRIPS)
+    if (!Array.isArray(parsed) || parsed.length === 0) return structuredClone(SEED_TRIPS)
+    // Ensure newly added seeded trips (e.g. Osaka · Hokkaido 2027) appear for existing users without wiping edits
+    const existingIds = new Set(parsed.map((t) => t.id))
+    const newSeed = SEED_TRIPS.filter((t) => t.id === 'trip-osaka-hokkaido-2027' && !existingIds.has(t.id))
+    return newSeed.length > 0 ? [...structuredClone(newSeed), ...parsed] : parsed
   } catch {
     return structuredClone(SEED_TRIPS)
   }
