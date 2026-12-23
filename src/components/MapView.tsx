@@ -73,7 +73,7 @@ const TILE_CONFIG: Record<MapEngine, { url: string; attribution: string; maxZoom
     maxZoom: 19,
   },
   google: {
-    url: 'https://mt{s}.google.com/vt/lyrs=m&hl=zh-CN&x={x}&y={y}&z={z}',
+    url: 'https://mt{s}.google.com/vt/lyrs=m&hl=zh-CN&scale=2&x={x}&y={y}&z={z}',
     attribution: '&copy; Google Maps',
     maxZoom: 20,
   },
@@ -213,6 +213,7 @@ export function MapView({
       pane: 'osmPane',
       maxZoom: TILE_CONFIG.osm.maxZoom,
       attribution: TILE_CONFIG.osm.attribution,
+      detectRetina: true,
       updateWhenIdle: false,
       keepBuffer: 3,
     })
@@ -220,6 +221,7 @@ export function MapView({
     googleLayerRef.current = L.tileLayer(TILE_CONFIG.google.url, {
       pane: 'googlePane',
       subdomains: ['0', '1', '2', '3'],
+      tileSize: 256,
       maxZoom: TILE_CONFIG.google.maxZoom,
       attribution: TILE_CONFIG.google.attribution,
       updateWhenIdle: false,
