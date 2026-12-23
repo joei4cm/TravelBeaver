@@ -369,7 +369,7 @@ img {
 .top-header {
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: 700;
   height: var(--header-h);
   padding: 0 22px;
   display: flex;
@@ -3050,7 +3050,7 @@ img {
     transition: height 0.24s ease;
   }
   .mw-panel.sheet-peek {
-    height: 112px;
+    height: 132px;
   }
   .mw-panel.sheet-open {
     height: 54vh;
@@ -3058,9 +3058,13 @@ img {
   .mw-panel.sheet-peek .mw-panel-body {
     display: none;
   }
+  .map-workspace .leaflet-control-zoom {
+    display: none !important;
+  }
   .ai-fab {
     left: auto;
     right: 12px;
-    bottom: 180px;
+    bottom: 202px;
+    z-index: 495;
   }
 }
