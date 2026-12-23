@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Bike,
   Car,
@@ -41,7 +41,7 @@ import {
   formatRouteDuration,
   TRAVEL_MODE_META,
 } from '../utils/routing'
-import { MapSearchBox } from './MapSearchBox'
+import { MapSearchBox, type MapSearchJumpTarget } from './MapSearchBox'
 import { MapView } from './MapView'
 
 interface ItineraryViewProps {
@@ -98,7 +98,9 @@ export function ItineraryView({
   const [routeInfo, setRouteInfo] = useState<RouteResult | null>(null)
   const [routeLoading, setRouteLoading] = useState(false)
   const [mapMaximized, setMapMaximized] = useState(false)
-  const [focusPoint, setFocusPoint] = useState<{ lat: number; lng: number; label?: string } | null>(null)
+  const [focusPoint, setFocusPoint] = useState<MapSearchJumpTarget | null>(null)
+
+  const mapStops = useMemo(() => trip.stops.filter((s) => s.dayIndex >= 0), [trip.stops])
 
   const draftCount = trip.stops.filter((s) => s.dayIndex < 0).length
   const currentDayForAdd = activeDay === 'all' ? 0 : activeDay === 'draft' ? -1 : activeDay
@@ -553,14 +555,12 @@ export function ItineraryView({
                 ? '検索・Enter移動・右クリック追加…'
                 : '搜索地点回车跳转，右键直接添加…'
           }
-          onJumpToPlace={(place) =>
-            setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title })
-          }
+          onJumpToPlace={(target) => setFocusPoint({ ...target })}
           onPickPlace={(place) => onQuickAddPlace(place, currentDayForAdd)}
         />
 
         <MapView
-          stops={trip.stops.filter((s) => s.dayIndex >= 0)}
+          stops={mapStops}
           activeDay={activeDay === 'draft' ? 'all' : activeDay}
           selectedStopId={selectedStopId}
           focusPoint={focusPoint}

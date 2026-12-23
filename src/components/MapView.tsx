@@ -27,7 +27,13 @@ interface MapViewProps {
   stops: TravelStop[]
   activeDay: number | 'all'
   selectedStopId: string | null
-  focusPoint?: { lat: number; lng: number; label?: string } | null
+  focusPoint?: {
+    lat: number
+    lng: number
+    label?: string
+    zoom?: number
+    bounds?: [[number, number], [number, number]]
+  } | null
   isMaximized?: boolean
   onSelectStop: (stopId: string) => void
   onPickCoordinate?: (place: ExplorePlace) => void
@@ -107,6 +113,8 @@ export function MapView({
   const routeLayerRef = useRef<L.LayerGroup | null>(null)
   const customLayerRef = useRef<L.LayerGroup | null>(null)
   const requestIdRef = useRef(0)
+  const lastFitKeyRef = useRef<string>('')
+  const lastSelectedIdRef = useRef<string | null>(null)
 
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
   const [selectedPoint, setSelectedPoint] = useState<CoordPoint | null>(null)
@@ -124,15 +132,9 @@ export function MapView({
       attributionControl: !compact,
       preferCanvas: true,
       inertia: true,
-      inertiaDeceleration: 2800,
-      inertiaMaxSpeed: 1800,
       zoomAnimation: true,
       fadeAnimation: true,
       markerZoomAnimation: true,
-      wheelDebounceTime: 40,
-      wheelPxPerZoomLevel: 80,
-      zoomSnap: 0.5,
-      zoomDelta: 0.5,
       touchZoom: true,
       bounceAtZoomLimits: false,
     }).setView([35.004, 135.755], 12)
@@ -150,9 +152,8 @@ export function MapView({
       pane: 'osmPane',
       maxZoom: TILE_CONFIG.osm.maxZoom,
       attribution: TILE_CONFIG.osm.attribution,
-      updateWhenZooming: false,
-      updateWhenIdle: true,
-      keepBuffer: 4,
+      updateWhenIdle: false,
+      keepBuffer: 3,
     })
 
     googleLayerRef.current = L.tileLayer(TILE_CONFIG.google.url, {
@@ -160,9 +161,8 @@ export function MapView({
       subdomains: ['0', '1', '2', '3'],
       maxZoom: TILE_CONFIG.google.maxZoom,
       attribution: TILE_CONFIG.google.attribution,
-      updateWhenZooming: false,
-      updateWhenIdle: true,
-      keepBuffer: 4,
+      updateWhenIdle: false,
+      keepBuffer: 3,
     })
 
     // Only attach the active engine initially so Leaflet never double-fetches tiles
@@ -250,16 +250,17 @@ export function MapView({
     }
   }, [mapEngine])
 
-  // Fly smoothly to a searched place and show temporary quick-add pin
+  // Jump viewport ONLY to searched area/place — do NOT drop a pin or treat it as a stop to add!
   useEffect(() => {
     const map = mapRef.current
     if (!map || !focusPoint) return
-    map.flyTo([focusPoint.lat, focusPoint.lng], Math.max(map.getZoom(), 15), { duration: 0.6 })
-    setSelectedPoint({
-      lat: focusPoint.lat,
-      lng: focusPoint.lng,
-      label: focusPoint.label || `${focusPoint.lat.toFixed(4)}, ${focusPoint.lng.toFixed(4)}`,
-    })
+    setSelectedPoint(null)
+    setContextMenu(null)
+    if (focusPoint.bounds) {
+      map.fitBounds(focusPoint.bounds, { padding: [24, 24], maxZoom: 13, animate: true })
+    } else {
+      map.flyTo([focusPoint.lat, focusPoint.lng], focusPoint.zoom ?? 12, { duration: 0.55 })
+    }
   }, [focusPoint])
 
   // Re-measure Leaflet canvas when entering/exiting maximized fullscreen mode
@@ -415,18 +416,24 @@ export function MapView({
       })
     })
 
-    if (selectedStopId && !compact) {
+    const fitKey = `${activeDay}|${visibleStops.map((s) => `${s.id}:${s.lat.toFixed(4)},${s.lng.toFixed(4)}`).join(';')}`
+    if (selectedStopId && selectedStopId !== lastSelectedIdRef.current && !compact) {
+      lastSelectedIdRef.current = selectedStopId
       const target = visibleStops.find((s) => s.id === selectedStopId)
       if (target) {
         map.flyTo([target.lat, target.lng], Math.max(map.getZoom(), 14), { duration: 0.5 })
       }
-    } else if (allLatLngs.length === 1) {
-      map.setView(allLatLngs[0], 13)
-    } else if (allLatLngs.length > 1) {
-      map.fitBounds(L.latLngBounds(allLatLngs), {
-        padding: compact ? [24, 24] : [58, 58],
-        maxZoom: 15,
-      })
+    } else if (fitKey !== lastFitKeyRef.current) {
+      lastFitKeyRef.current = fitKey
+      lastSelectedIdRef.current = selectedStopId
+      if (allLatLngs.length === 1) {
+        map.setView(allLatLngs[0], 13)
+      } else if (allLatLngs.length > 1) {
+        map.fitBounds(L.latLngBounds(allLatLngs), {
+          padding: compact ? [24, 24] : [58, 58],
+          maxZoom: 15,
+        })
+      }
     }
 
     const reqId = ++requestIdRef.current

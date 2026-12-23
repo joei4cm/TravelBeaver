@@ -1062,11 +1062,9 @@ img {
 }
 .leaflet-osmPane-pane {
   filter: sepia(0.1) saturate(0.88);
-  will-change: transform;
 }
 .leaflet-googlePane-pane {
   filter: none;
-  will-change: transform;
 }
 .map-seg-pill {
   display: inline-flex;

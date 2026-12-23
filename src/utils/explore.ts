@@ -276,7 +276,13 @@ export async function searchNearbyPlacesOverpass(
  * Live geocoding search via OpenStreetMap Nominatim for Route Finder & place search.
  */
 export async function searchGeocodeNominatim(query: string): Promise<
-  { title: string; subtitle: string; lat: number; lng: number }[]
+  {
+    title: string
+    subtitle: string
+    lat: number
+    lng: number
+    bounds?: [[number, number], [number, number]]
+  }[]
 > {
   const q = query.trim()
   if (!q) return []
@@ -288,13 +294,29 @@ export async function searchGeocodeNominatim(query: string): Promise<
     if (!res.ok) return []
     const items = await res.json()
     return (Array.isArray(items) ? items : []).map(
-      (it: { display_name: string; lat: string; lon: string }) => {
+      (it: {
+        display_name: string
+        lat: string
+        lon: string
+        boundingbox?: [string, string, string, string]
+      }) => {
         const parts = it.display_name.split(',')
+        let bounds: [[number, number], [number, number]] | undefined
+        if (it.boundingbox && it.boundingbox.length === 4) {
+          const [south, north, west, east] = it.boundingbox.map(Number)
+          if (![south, north, west, east].some(isNaN)) {
+            bounds = [
+              [south, west],
+              [north, east],
+            ]
+          }
+        }
         return {
           title: parts[0].trim(),
           subtitle: parts.slice(1, 3).join(' · ').trim(),
           lat: parseFloat(it.lat),
           lng: parseFloat(it.lon),
+          bounds,
         }
       },
     )

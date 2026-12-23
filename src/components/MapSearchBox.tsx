@@ -1,27 +1,39 @@
 import { useState } from 'react'
-import { MapPin, Search, Star, X } from 'lucide-react'
+import { MapPin, Plus, Search, Star, X } from 'lucide-react'
 import type { ExplorePlace } from '../types/travel'
 import { CATEGORY_META } from '../utils/format'
 import { searchGeocodeNominatim } from '../utils/explore'
 import { loadGoogleMapsApiKey, searchGooglePlacesLive } from '../utils/googleMapsApi'
+
+export interface MapSearchJumpTarget {
+  lat: number
+  lng: number
+  label?: string
+  zoom?: number
+  bounds?: [[number, number], [number, number]]
+}
 
 interface MapSearchBoxProps {
   centerLat: number
   centerLng: number
   placeholder?: string
   onPickPlace: (place: ExplorePlace) => void
-  onJumpToPlace?: (place: ExplorePlace) => void
+  onJumpToPlace?: (target: MapSearchJumpTarget) => void
+}
+
+type SearchResultItem = ExplorePlace & {
+  bounds?: [[number, number], [number, number]]
 }
 
 export function MapSearchBox({
   centerLat,
   centerLng,
-  placeholder = '在地图上搜索地点，回车跳转，右键添加…',
+  placeholder = '搜索区域或地点回车跳转地图…',
   onPickPlace,
   onJumpToPlace,
 }: MapSearchBoxProps) {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<ExplorePlace[]>([])
+  const [results, setResults] = useState<SearchResultItem[]>([])
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [hint, setHint] = useState('')
@@ -34,21 +46,10 @@ export function MapSearchBox({
     setOpen(true)
     setHint('')
 
-    const gKey = loadGoogleMapsApiKey()
-    if (gKey) {
-      const gPlaces = await searchGooglePlacesLive(q, centerLat, centerLng, gKey)
-      if (gPlaces.length) {
-        setResults(gPlaces)
-        onJumpToPlace?.(gPlaces[0])
-        setLoading(false)
-        return
-      }
-    }
-
+    // First try Nominatim when user searches broad regions/cities/places (gives real bounding box!)
     const hits = await searchGeocodeNominatim(q)
-    setLoading(false)
-    if (hits.length) {
-      const mapped: ExplorePlace[] = hits.map((h, i) => ({
+    if (hits.length > 0) {
+      const mapped: SearchResultItem[] = hits.map((h, i) => ({
         id: `geo-${Date.now()}-${i}`,
         title: h.title,
         subtitle: h.subtitle,
@@ -56,16 +57,43 @@ export function MapSearchBox({
         lat: h.lat,
         lng: h.lng,
         address: h.subtitle,
+        bounds: h.bounds,
         audiences: ['solo', 'couple'],
         notes: h.subtitle ? `地址：${h.subtitle}` : '来自实时地图搜索',
         source: 'osm_live',
       }))
       setResults(mapped)
-      onJumpToPlace?.(mapped[0])
-    } else {
-      setResults([])
-      setHint('未找到匹配地点')
+      onJumpToPlace?.({
+        lat: mapped[0].lat,
+        lng: mapped[0].lng,
+        label: mapped[0].title,
+        bounds: mapped[0].bounds,
+        zoom: mapped[0].bounds ? undefined : 13,
+      })
+      setLoading(false)
+      return
     }
+
+    // Fallback: Google Places API (New) if configured
+    const gKey = loadGoogleMapsApiKey()
+    if (gKey) {
+      const gPlaces = await searchGooglePlacesLive(q, centerLat, centerLng, gKey)
+      if (gPlaces.length) {
+        setResults(gPlaces)
+        onJumpToPlace?.({
+          lat: gPlaces[0].lat,
+          lng: gPlaces[0].lng,
+          label: gPlaces[0].title,
+          zoom: 14,
+        })
+        setLoading(false)
+        return
+      }
+    }
+
+    setLoading(false)
+    setResults([])
+    setHint('未找到匹配区域或地点')
   }
 
   return (
@@ -123,7 +151,7 @@ export function MapSearchBox({
           style={{ height: 28, padding: '0 10px', fontSize: 11.5 }}
           disabled={loading}
         >
-          {loading ? '…' : '搜索'}
+          {loading ? '…' : '定位'}
         </button>
       </form>
 
@@ -144,31 +172,37 @@ export function MapSearchBox({
             gap: 4,
           }}
         >
-          {hint && (
+          {hint ? (
             <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--ink-muted)' }}>
               {hint}
             </div>
+          ) : (
+            <div style={{ padding: '2px 8px 4px', fontSize: 11, color: 'var(--ink-muted)' }}>
+              点击仅跳转浏览地图；如需加入行程请点右侧「+」
+            </div>
           )}
           {results.map((place) => (
-            <button
+            <div
               key={place.id}
-              type="button"
-              onClick={() => {
-                onPickPlace(place)
-                setOpen(false)
-                setResults([])
-                setQuery('')
-              }}
               style={{
                 width: '100%',
-                textAlign: 'left',
-                padding: '8px 10px',
+                padding: '7px 8px',
                 borderRadius: 'var(--radius-sm)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 8,
-                transition: 'background-color 140ms ease',
+                cursor: 'pointer',
+              }}
+              onClick={() => {
+                onJumpToPlace?.({
+                  lat: place.lat,
+                  lng: place.lng,
+                  label: place.title,
+                  bounds: place.bounds,
+                  zoom: place.bounds ? undefined : 14,
+                })
+                setOpen(false)
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.background = 'var(--bg-canvas)'
@@ -177,7 +211,7 @@ export function MapSearchBox({
                 e.currentTarget.style.background = 'transparent'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0, flex: 1 }}>
                 <MapPin
                   size={14}
                   style={{ color: 'var(--accent-terracotta)', flexShrink: 0, marginTop: 2 }}
@@ -216,8 +250,26 @@ export function MapSearchBox({
                 <span className={`badge ${CATEGORY_META[place.category].bgClass}`} style={{ fontSize: 10 }}>
                   {CATEGORY_META[place.category].label}
                 </span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{
+                    width: 24,
+                    height: 24,
+                    background: 'var(--accent-terracotta-soft)',
+                    color: 'var(--accent-terracotta)',
+                  }}
+                  title="直接加入当前日程"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onPickPlace(place)
+                    setOpen(false)
+                  }}
+                >
+                  <Plus size={13} />
+                </button>
               </div>
-            </button>
+            </div>
           ))}
         </div>
       )}
