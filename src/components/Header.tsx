@@ -8,7 +8,6 @@ import {
   LogOut,
   MapPinPlus,
   Plus,
-  Search,
   Settings,
   Share2,
   Sparkles,
@@ -58,7 +57,6 @@ export function Header({
 
   const viewItems: { id: ActiveView; label: string; icon: typeof Compass }[] = [
     { id: 'itinerary', label: t.navItinerary, icon: Compass },
-    { id: 'explore', label: t.navExplore, icon: Search },
     { id: 'schedule', label: t.navSchedule, icon: CalendarDays },
     { id: 'photos', label: t.navPhotos, icon: Camera },
     { id: 'highlight', label: t.navHighlight, icon: Sparkles },
@@ -162,7 +160,7 @@ export function Header({
             <button
               key={id}
               id={`nav-tab-${id}`}
-              className={`view-tab ${activeView === id ? 'active' : ''}`}
+              className={`view-tab ${activeView === id || (id === 'itinerary' && activeView === 'explore') ? 'active' : ''}`}
               onClick={() => onChangeView(id)}
             >
               <Icon size={14} />
@@ -316,7 +314,7 @@ export function Header({
         {viewItems.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
-            className={`mobile-view-btn ${activeView === id ? 'active' : ''}`}
+            className={`mobile-view-btn ${activeView === id || (id === 'itinerary' && activeView === 'explore') ? 'active' : ''}`}
             onClick={() => onChangeView(id)}
           >
             <Icon size={18} />

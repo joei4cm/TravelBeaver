@@ -88,7 +88,7 @@ export const MESSAGES: Record<
 > = {
   'zh-CN': {
     brandName: '海狸旅行',
-    navItinerary: '行程与地图',
+    navItinerary: '行程与探索',
     navExplore: '发现探索',
     navSchedule: '日程视图',
     navWeek: '周历视图',
@@ -146,7 +146,7 @@ export const MESSAGES: Record<
   },
   en: {
     brandName: 'TravelBeaver',
-    navItinerary: 'Itinerary',
+    navItinerary: 'Plan & Explore',
     navExplore: 'Explore',
     navSchedule: 'Schedule',
     navWeek: 'Week',
@@ -204,7 +204,7 @@ export const MESSAGES: Record<
   },
   ja: {
     brandName: 'ビーバー旅',
-    navItinerary: '旅程・地図',
+    navItinerary: '旅程・探索',
     navExplore: 'スポット探索',
     navSchedule: 'スケジュール',
     navWeek: '週間予定',
