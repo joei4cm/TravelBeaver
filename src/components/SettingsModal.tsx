@@ -9,7 +9,6 @@ import {
   type AiConfigState,
   type AiProviderId,
 } from '../utils/aiPlanner'
-import { loadGoogleMapsApiKey, saveGoogleMapsApiKey } from '../utils/googleMapsApi'
 import { LANG_LABELS, MESSAGES, type AppLang } from '../utils/i18n'
 
 interface SettingsModalProps {
@@ -33,7 +32,6 @@ export function SettingsModal({
   onImportBackup,
   onResetDemo,
 }: SettingsModalProps) {
-  const [gmapsApiKey, setGmapsApiKey] = useState(() => loadGoogleMapsApiKey())
   const [aiStatus, setAiStatus] = useState<AiConfigState | null>(null)
   const [aiProvider, setAiProvider] = useState<AiProviderId>('deepseek')
   const [aiBaseUrl, setAiBaseUrl] = useState(AI_PROVIDER_PRESETS[0].baseUrl)
@@ -288,17 +286,6 @@ export function SettingsModal({
             </div>
           </div>
 
-          <div className="field">
-            <label className="field-label">{t.settingsGmapsKey}</label>
-            <input
-              className="input"
-              value={gmapsApiKey}
-              onChange={(e) => setGmapsApiKey(e.target.value)}
-              placeholder="AIzaSy..."
-            />
-            <span className="field-hint">{t.settingsGmapsHint}</span>
-          </div>
-
           <div
             style={{
               padding: 14,
@@ -348,7 +335,6 @@ export function SettingsModal({
           <button
             className="btn btn-primary"
             onClick={() => {
-              saveGoogleMapsApiKey(gmapsApiKey)
               onSaved()
               onClose()
             }}

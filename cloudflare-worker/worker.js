@@ -380,9 +380,11 @@ export default {
     }
 
     // ─── AI LLM Proxy (POST /api/ai/chat) ───────────────────────────
-    // Proxies OpenAI-compatible /chat/completions calls server-side to avoid browser CORS.
-    // Logged-in users use their AES-256-GCM encrypted config stored in D1; guests may pass inlineConfig transiently.
+    // Requires an authenticated session. Proxies OpenAI-compatible /chat/completions calls server-side to avoid CORS.
     if (url.pathname === '/api/ai/chat' && request.method === 'POST') {
+      if (!currentUser) {
+        return jsonResponse({ error: '请先登录后再使用 AI 规划功能' }, allowedOrigin, 401)
+      }
       let body
       try {
         body = await request.json()
@@ -391,13 +393,7 @@ export default {
       }
 
       let cfg = null
-      if (body?.inlineConfig?.apiKey && body?.inlineConfig?.baseUrl && body?.inlineConfig?.model) {
-        cfg = {
-          baseUrl: String(body.inlineConfig.baseUrl).trim(),
-          model: String(body.inlineConfig.model).trim(),
-          apiKey: String(body.inlineConfig.apiKey).trim(),
-        }
-      } else if (currentUser && env.DB) {
+      if (env.DB) {
         await env.DB.prepare(
           `CREATE TABLE IF NOT EXISTS user_ai_configs (
              user_id TEXT PRIMARY KEY,

@@ -377,7 +377,38 @@ export default function App() {
   function handleSignOut() {
     saveSession(null)
     setUser(null)
-    notify('已切换回访客手帐空间', 'info')
+    setSettingsOpen(false)
+    notify('已退出登录', 'info')
+  }
+
+  // Require authentication before accessing workspace, settings, or AI planning
+  if (!user) {
+    return (
+      <div className="app-shell">
+        <AuthModal
+          open
+          required
+          authConfig={authConfig}
+          currentUser={null}
+          onClose={() => {}}
+          onAuthenticated={handleAuthenticated}
+          onSaveAuthConfig={(cfg) => {
+            saveAuthConfig(cfg)
+            setAuthConfig(cfg)
+          }}
+          onOpenSettings={() => {}}
+        />
+        {toasts.length > 0 && (
+          <div className="toast-stack" role="status" aria-live="polite">
+            {toasts.map((t) => (
+              <div key={t.id} className={`toast ${t.type}`}>
+                {t.message}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
   }
 
   return (

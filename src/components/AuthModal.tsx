@@ -5,6 +5,7 @@ import { BrandMark } from './BrandMark'
 
 interface AuthModalProps {
   open: boolean
+  required?: boolean
   authConfig: AuthConfig
   currentUser: UserProfile | null
   onClose: () => void
@@ -70,6 +71,7 @@ function saveAccounts(list: LocalAccount[]) {
 
 export function AuthModal({
   open,
+  required = false,
   onClose,
   onAuthenticated,
 }: AuthModalProps) {
@@ -163,7 +165,10 @@ export function AuthModal({
   }
 
   return (
-    <div className="modal-backdrop" onClick={resetAndClose}>
+    <div
+      className={required ? 'auth-gate-screen' : 'modal-backdrop'}
+      onClick={required ? undefined : resetAndClose}
+    >
       <div
         className="modal-card auth-card"
         onClick={(e) => e.stopPropagation()}
@@ -171,13 +176,15 @@ export function AuthModal({
         aria-modal="true"
         aria-label={mode === 'login' ? '登录' : '注册'}
       >
-        <button
-          className="icon-btn auth-close-btn"
-          onClick={resetAndClose}
-          aria-label="关闭"
-        >
-          <X size={18} />
-        </button>
+        {!required && (
+          <button
+            className="icon-btn auth-close-btn"
+            onClick={resetAndClose}
+            aria-label="关闭"
+          >
+            <X size={18} />
+          </button>
+        )}
 
         <div className="auth-head">
           <BrandMark size={40} />

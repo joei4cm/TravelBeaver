@@ -2626,3 +2626,14 @@ img {
     max-height: calc(100vh - 140px);
   }
 }
+
+.auth-gate-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: radial-gradient(circle at 20% 10%, rgba(194, 89, 63, 0.08), transparent 48%),
+    radial-gradient(circle at 85% 90%, rgba(45, 90, 74, 0.08), transparent 46%),
+    var(--bg-canvas);
+}
