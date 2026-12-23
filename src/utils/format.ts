@@ -1,13 +1,13 @@
 import type { PlaceCategory, StopStatus, TravelStop, Trip } from '../types/travel'
 
 export const DAY_COLORS = [
-  '#C2593F', // terracotta
-  '#2D5A4A', // pine
-  '#436478', // slate
-  '#B87D3B', // amber
-  '#8A4B5C', // berry
-  '#4D7357', // moss
-  '#6F5B4F', // umber
+  '#0F6B66', // coastal teal
+  '#D97843', // sunset coral
+  '#3B6284', // fjord blue
+  '#8B5B8C', // dusk plum
+  '#2E7D5B', // pine emerald
+  '#B57B2E', // warm ochre
+  '#566370', // slate stone
 ]
 
 export function getDayColor(dayIndex: number): string {
@@ -18,21 +18,21 @@ export const CATEGORY_META: Record<
   PlaceCategory,
   { label: string; color: string; bgClass: string }
 > = {
-  sight: { label: '景点', color: '#C2593F', bgClass: 'cat-sight' },
-  museum: { label: '博物馆', color: '#6E5A7A', bgClass: 'cat-museum' },
-  food: { label: '餐馆', color: '#B87D3B', bgClass: 'cat-food' },
-  cafe: { label: '咖啡茶室', color: '#946B45', bgClass: 'cat-cafe' },
-  stay: { label: '住宿', color: '#2D5A4A', bgClass: 'cat-stay' },
-  transit: { label: '交通', color: '#436478', bgClass: 'cat-transit' },
-  shop: { label: '商场购物', color: '#8A4B5C', bgClass: 'cat-shop' },
-  nature: { label: '自然公园', color: '#4D7357', bgClass: 'cat-nature' },
+  sight: { label: '景点', color: '#D97843', bgClass: 'cat-sight' },
+  museum: { label: '博物馆', color: '#7A5B8C', bgClass: 'cat-museum' },
+  food: { label: '餐馆', color: '#C4623D', bgClass: 'cat-food' },
+  cafe: { label: '咖啡茶室', color: '#8C623E', bgClass: 'cat-cafe' },
+  stay: { label: '住宿', color: '#0F6B66', bgClass: 'cat-stay' },
+  transit: { label: '交通', color: '#3B6284', bgClass: 'cat-transit' },
+  shop: { label: '商场购物', color: '#9A5268', bgClass: 'cat-shop' },
+  nature: { label: '自然公园', color: '#2E7D5B', bgClass: 'cat-nature' },
 }
 
 export const STATUS_META: Record<
   StopStatus,
   { label: string; badgeClass: string }
 > = {
-  draft: { label: '待排期', badgeClass: 'status-draft' },
+  draft: { label: '想去清单', badgeClass: 'status-draft' },
   planned: { label: '待出发', badgeClass: 'status-planned' },
   active: { label: '进行中', badgeClass: 'status-active' },
   done: { label: '已完成', badgeClass: 'status-done' },

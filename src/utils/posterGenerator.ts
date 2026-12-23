@@ -133,7 +133,7 @@ export async function exportTripPosterPng(
   ctx.textAlign = 'left'
 
   // Day highlights list
-  ctx.fillStyle = '#C2593F'
+  ctx.fillStyle = '#0F6B66'
   ctx.font = '600 18px "Inter", "Noto Sans SC", sans-serif'
   ctx.fillText('ITINERARY HIGHLIGHTS · 行程精选', 64, 842)
 

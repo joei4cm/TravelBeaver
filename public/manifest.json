@@ -1,22 +1,22 @@
 {
   "name": "海狸旅行 TravelBeaver",
   "short_name": "海狸旅行",
-  "description": "支持 Google / GitHub / 微信登录、双地图引擎、实时道路规划、协作分享与旅行集锦的跨平台旅行手帐应用。",
+  "description": "支持 Google / GitHub 登录、全屏双地图引擎、实时道路规划、AI 智能编排与旅行集锦的跨平台旅行应用。",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#F6F2EA",
-  "theme_color": "#C2593F",
+  "background_color": "#F4F6F5",
+  "theme_color": "#0F6B66",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='46' fill='%23C2593F'/%3E%3Ccircle cx='56' cy='66' r='20' fill='%23FFFDF9'/%3E%3Ccircle cx='136' cy='66' r='20' fill='%23FFFDF9'/%3E%3Ccircle cx='56' cy='66' r='10' fill='%23E39782'/%3E%3Ccircle cx='136' cy='66' r='10' fill='%23E39782'/%3E%3Cellipse cx='96' cy='104' rx='56' ry='48' fill='%23FFFDF9'/%3E%3Cellipse cx='96' cy='116' rx='31' ry='22' fill='%23F2E6D8'/%3E%3Ccircle cx='74' cy='93' r='7.5' fill='%231F2421'/%3E%3Ccircle cx='118' cy='93' r='7.5' fill='%231F2421'/%3E%3Cellipse cx='96' cy='107' rx='10' ry='6.5' fill='%231F2421'/%3E%3Crect x='86' y='121' width='9' height='14' rx='2.5' fill='%23FFF' stroke='%23C9B7A2' stroke-width='2'/%3E%3Crect x='97' y='121' width='9' height='14' rx='2.5' fill='%23FFF' stroke='%23C9B7A2' stroke-width='2'/%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='46' fill='%230F6B66'/%3E%3Ccircle cx='56' cy='66' r='19' fill='%23FAF8F4'/%3E%3Ccircle cx='136' cy='66' r='19' fill='%23FAF8F4'/%3E%3Ccircle cx='56' cy='66' r='9.5' fill='%23E38956'/%3E%3Ccircle cx='136' cy='66' r='9.5' fill='%23E38956'/%3E%3Cpath d='M44 104C44 75 66 57 96 57C126 57 148 75 148 104C148 130 128 150 96 150C64 150 44 130 44 104Z' fill='%23FAF8F4'/%3E%3Cellipse cx='96' cy='118' rx='33' ry='22' fill='%23EFE7DA'/%3E%3Ccircle cx='74' cy='94' r='7.4' fill='%23132024'/%3E%3Ccircle cx='118' cy='94' r='7.4' fill='%23132024'/%3E%3Crect x='84' y='103' width='24' height='13' rx='6.5' fill='%23132024'/%3E%3Crect x='85' y='122' width='10' height='15' rx='2.8' fill='%23FFF'/%3E%3Crect x='97' y='122' width='10' height='15' rx='2.8' fill='%23FFF'/%3E%3Ccircle cx='151' cy='41' r='10' fill='%23E38956'/%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml",
       "purpose": "any maskable"
     },
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='120' fill='%23C2593F'/%3E%3Ccircle cx='150' cy='176' r='54' fill='%23FFFDF9'/%3E%3Ccircle cx='362' cy='176' r='54' fill='%23FFFDF9'/%3E%3Ccircle cx='150' cy='176' r='26' fill='%23E39782'/%3E%3Ccircle cx='362' cy='176' r='26' fill='%23E39782'/%3E%3Cellipse cx='256' cy='276' rx='148' ry='128' fill='%23FFFDF9'/%3E%3Cellipse cx='256' cy='310' rx='82' ry='58' fill='%23F2E6D8'/%3E%3Ccircle cx='196' cy='248' r='20' fill='%231F2421'/%3E%3Ccircle cx='316' cy='248' r='20' fill='%231F2421'/%3E%3Cellipse cx='256' cy='286' rx='26' ry='17' fill='%231F2421'/%3E%3Crect x='229' y='324' width='24' height='36' rx='6' fill='%23FFF' stroke='%23C9B7A2' stroke-width='5'/%3E%3Crect x='259' y='324' width='24' height='36' rx='6' fill='%23FFF' stroke='%23C9B7A2' stroke-width='5'/%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='122' fill='%230F6B66'/%3E%3Ccircle cx='149' cy='177' r='51' fill='%23FAF8F4'/%3E%3Ccircle cx='363' cy='177' r='51' fill='%23FAF8F4'/%3E%3Ccircle cx='149' cy='177' r='25' fill='%23E38956'/%3E%3Ccircle cx='363' cy='177' r='25' fill='%23E38956'/%3E%3Cpath d='M118 279C118 200 177 151 256 151C335 151 394 200 394 279C394 348 340 400 256 400C172 400 118 348 118 279Z' fill='%23FAF8F4'/%3E%3Cellipse cx='256' cy='315' rx='87' ry='59' fill='%23EFE7DA'/%3E%3Ccircle cx='197' cy='251' r='20' fill='%23132024'/%3E%3Ccircle cx='315' cy='251' r='20' fill='%23132024'/%3E%3Crect x='224' y='274' width='64' height='36' rx='18' fill='%23132024'/%3E%3Crect x='227' y='325' width='26' height='40' rx='8' fill='%23FFF'/%3E%3Crect x='259' y='325' width='26' height='40' rx='8' fill='%23FFF'/%3E%3Ccircle cx='403' cy='109' r='27' fill='%23E38956'/%3E%3C/svg%3E",
       "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any maskable"

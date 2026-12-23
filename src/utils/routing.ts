@@ -17,7 +17,7 @@ export const TRAVEL_MODE_META: Record<TravelMode, TravelModeMeta> = {
   driving: {
     label: '自驾',
     osrmProfile: 'driving',
-    color: '#C2593F',
+    color: '#D97843',
     weight: 4.5,
     opacity: 0.9,
     avgSpeedKmh: 38,

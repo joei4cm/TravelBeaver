@@ -349,7 +349,7 @@ export function MapView({
 
     // Live Explore search result pins — tapping opens the quick-add action card
     previewPlaces.forEach((p, idx) => {
-      const catColor = CATEGORY_META[p.category]?.color || '#C2593F'
+      const catColor = CATEGORY_META[p.category]?.color || '#0F6B66'
       const icon = L.divIcon({
         className: '',
         html: `<div class="tb-marker" style="background:${catColor};width:26px;height:26px;font-size:11px;border:2px solid #FFFDF9;"><span>${idx + 1}</span></div>`,
@@ -388,7 +388,7 @@ export function MapView({
     if (destPt) {
       const icon = L.divIcon({
         className: '',
-        html: `<div class="tb-marker" style="background:#C2593F"><span>终</span></div>`,
+        html: `<div class="tb-marker" style="background:#D97843"><span>终</span></div>`,
         iconSize: [30, 30],
         iconAnchor: [15, 29],
       })
