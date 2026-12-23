@@ -200,3 +200,54 @@ export function formatRouteDuration(minutes: number): string {
   const m = minutes % 60
   return m ? `${h} 小时 ${m} 分` : `${h} 小时`
 }
+
+export function computeBearingDeg(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number,
+): number {
+  const toRad = Math.PI / 180
+  const toDeg = 180 / Math.PI
+  const dLng = (toLng - fromLng) * toRad
+  const y = Math.sin(dLng) * Math.cos(toLat * toRad)
+  const x =
+    Math.cos(fromLat * toRad) * Math.sin(toLat * toRad) -
+    Math.sin(fromLat * toRad) * Math.cos(toLat * toRad) * Math.cos(dLng)
+  return (Math.atan2(y, x) * toDeg + 360) % 360
+}
+
+/**
+ * Snap a map coordinate onto the nearest real drivable road centerline using
+ * OSRM's public nearest service so Street View opens outdoors on the road
+ * instead of jumping to an indoor user photo sphere inside a nearby building.
+ */
+export async function snapToNearestRoad(
+  lat: number,
+  lng: number,
+  maxDistanceMeters = 200,
+): Promise<{ lat: number; lng: number; roadName?: string } | null> {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 2500)
+  try {
+    const url = `https://router.project-osrm.org/nearest/v1/driving/${lng},${lat}?number=1`
+    const res = await fetch(url, { signal: ctrl.signal })
+    if (!res.ok) return null
+    const data = await res.json()
+    const wp = data?.waypoints?.[0]
+    if (!wp || !Array.isArray(wp.location)) return null
+    const [roadLng, roadLat] = wp.location as [number, number]
+    const dist = typeof wp.distance === 'number' ? wp.distance : haversineKm(lat, lng, roadLat, roadLng) * 1000
+    if (dist > maxDistanceMeters) return null
+    return {
+      lat: roadLat,
+      lng: roadLng,
+      roadName: wp.name || undefined,
+    }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+

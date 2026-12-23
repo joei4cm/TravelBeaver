@@ -29,8 +29,10 @@ import { CATEGORY_META, formatCurrency, formatDuration, getDayColor, STATUS_META
 import { searchNearbyGooglePlaces } from '../utils/googleMapsApi'
 import {
   buildGoogleMapsDirectionsUrl,
+  computeBearingDeg,
   fetchRoadRoute,
   formatRouteDuration,
+  snapToNearestRoad,
   TRAVEL_MODE_META,
 } from '../utils/routing'
 
@@ -62,6 +64,8 @@ interface MapViewProps {
 interface CoordPoint {
   lat: number
   lng: number
+  rawLat?: number
+  rawLng?: number
   label?: string
   address?: string
   category?: PlaceCategory
@@ -196,8 +200,62 @@ export function MapView({
   const [originPt, setOriginPt] = useState<CoordPoint | null>(null)
   const [destPt, setDestPt] = useState<CoordPoint | null>(null)
   const [customRoute, setCustomRoute] = useState<RouteResult | null>(null)
-  const [streetViewTarget, setStreetViewTarget] = useState<{ lat: number; lng: number; title: string } | null>(null)
+  const [streetViewTarget, setStreetViewTarget] = useState<{
+    lat: number
+    lng: number
+    origLat: number
+    origLng: number
+    roadLat?: number
+    roadLng?: number
+    roadName?: string
+    heading: number
+    mode: 'road' | 'exact'
+    snapping?: boolean
+    title: string
+  } | null>(null)
   const [streetViewExpanded, setStreetViewExpanded] = useState(false)
+
+  const openStreetView = (
+    poiLat: number,
+    poiLng: number,
+    title: string,
+    rawLat?: number,
+    rawLng?: number,
+  ) => {
+    const seedLat = rawLat ?? poiLat
+    const seedLng = rawLng ?? poiLng
+    setStreetViewTarget({
+      lat: seedLat,
+      lng: seedLng,
+      origLat: poiLat,
+      origLng: poiLng,
+      heading: 0,
+      mode: 'road',
+      snapping: true,
+      title,
+    })
+    snapToNearestRoad(seedLat, seedLng).then((road) => {
+      setStreetViewTarget((prev) => {
+        if (!prev || prev.origLat !== poiLat || prev.origLng !== poiLng || !prev.snapping) {
+          return prev
+        }
+        if (!road) {
+          return { ...prev, snapping: false }
+        }
+        const heading = Math.round(computeBearingDeg(road.lat, road.lng, poiLat, poiLng))
+        return {
+          ...prev,
+          lat: prev.mode === 'road' ? road.lat : prev.origLat,
+          lng: prev.mode === 'road' ? road.lng : prev.origLng,
+          roadLat: road.lat,
+          roadLng: road.lng,
+          roadName: road.roadName,
+          heading: Number.isFinite(heading) ? heading : 0,
+          snapping: false,
+        }
+      })
+    })
+  }
 
   // Initialize Leaflet map once with persistent OSM & Google panes
   useEffect(() => {
@@ -264,13 +322,15 @@ export function MapView({
         setContextMenu(null)
         onClearSelectedStop?.()
         const { lat, lng } = e.latlng
-        setSelectedPoint({ lat, lng, label: '正在识别附近地点…', loading: true })
+        setSelectedPoint({ lat, lng, rawLat: lat, rawLng: lng, label: '正在识别附近地点…', loading: true })
         reverseGeocode(lat, lng).then((info) => {
           setSelectedPoint((prev) =>
             prev && prev.loading && Math.abs(prev.lat - lat) < 0.0005 && Math.abs(prev.lng - lng) < 0.0005
               ? {
                   lat: info.lat,
                   lng: info.lng,
+                  rawLat: lat,
+                  rawLng: lng,
                   label: info.title,
                   address: info.address,
                   category: info.category,
@@ -756,13 +816,7 @@ export function MapView({
                 type="button"
                 className="btn btn-secondary btn-sm"
                 style={{ height: 31, fontSize: 12, padding: '0 10px' }}
-                onClick={() =>
-                  setStreetViewTarget({
-                    lat: activeStop.lat,
-                    lng: activeStop.lng,
-                    title: activeStop.title,
-                  })
-                }
+                onClick={() => openStreetView(activeStop.lat, activeStop.lng, activeStop.title)}
               >
                 <Eye size={13} /> 街景
               </button>
@@ -929,11 +983,13 @@ export function MapView({
               className="btn btn-secondary btn-sm"
               style={{ height: 32, fontSize: 12, padding: '0 10px' }}
               onClick={() =>
-                setStreetViewTarget({
-                  lat: selectedPoint.lat,
-                  lng: selectedPoint.lng,
-                  title: selectedPoint.label || '街景预览',
-                })
+                openStreetView(
+                  selectedPoint.lat,
+                  selectedPoint.lng,
+                  selectedPoint.label || '街景预览',
+                  selectedPoint.rawLat,
+                  selectedPoint.rawLng,
+                )
               }
             >
               <Eye size={13} /> 街景
@@ -1089,8 +1145,11 @@ export function MapView({
 
       {/* Floating Street View Mini-Window (Picture-in-Picture) */}
       {!compact && streetViewTarget && (() => {
-        const embedUrl = `https://maps.google.com/maps?q=&layer=c&cbll=${streetViewTarget.lat},${streetViewTarget.lng}&cbp=11,0,0,0,0&output=svembed`
-        const externalUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${streetViewTarget.lat},${streetViewTarget.lng}`
+        const heading = streetViewTarget.mode === 'road' ? streetViewTarget.heading : 0
+        const embedUrl = `https://maps.google.com/maps?q=&layer=c&cbll=${streetViewTarget.lat},${streetViewTarget.lng}&cbp=11,${heading},0,0,0&output=svembed`
+        const externalUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${streetViewTarget.lat},${streetViewTarget.lng}&heading=${heading}&pitch=0`
+        const hasDistinctRoad =
+          streetViewTarget.roadLat !== undefined && streetViewTarget.roadLng !== undefined
         return (
           <div
             className={`streetview-pip ${streetViewExpanded ? 'expanded' : ''}`}
@@ -1100,9 +1159,36 @@ export function MapView({
             <div className="streetview-pip-head">
               <span className="streetview-pip-title">
                 <Eye size={13} style={{ color: 'var(--accent-terracotta)', flexShrink: 0 }} />
-                <span>{streetViewTarget.title}</span>
+                <span>
+                  {streetViewTarget.title}
+                  {streetViewTarget.mode === 'road' && streetViewTarget.roadName
+                    ? ` · ${streetViewTarget.roadName}`
+                    : ''}
+                </span>
               </span>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                {hasDistinctRoad && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ height: 22, fontSize: 10.5, padding: '0 7px' }}
+                    onClick={() =>
+                      setStreetViewTarget((prev) => {
+                        if (!prev || prev.roadLat === undefined || prev.roadLng === undefined) return prev
+                        const nextMode = prev.mode === 'road' ? 'exact' : 'road'
+                        return {
+                          ...prev,
+                          mode: nextMode,
+                          lat: nextMode === 'road' ? prev.roadLat : prev.origLat,
+                          lng: nextMode === 'road' ? prev.roadLng : prev.origLng,
+                        }
+                      })
+                    }
+                    title={streetViewTarget.mode === 'road' ? '切换到原始地点坐标（可能为室内）' : '切回附近道路街景'}
+                  >
+                    {streetViewTarget.mode === 'road' ? '路边' : '原点'}
+                  </button>
+                )}
                 <a
                   href={externalUrl}
                   target="_blank"
@@ -1138,15 +1224,31 @@ export function MapView({
                 </button>
               </div>
             </div>
-            <iframe
-              key={`${streetViewTarget.lat},${streetViewTarget.lng}`}
-              src={embedUrl}
-              title={`街景预览 ${streetViewTarget.title}`}
-              className="streetview-pip-frame"
-              loading="lazy"
-              allowFullScreen
-              referrerPolicy="no-referrer-when-downgrade"
-            />
+            {streetViewTarget.snapping ? (
+              <div
+                className="streetview-pip-frame"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 12.5,
+                  color: 'var(--ink-secondary)',
+                  background: 'var(--bg-canvas)',
+                }}
+              >
+                正在定位附近道路街景…
+              </div>
+            ) : (
+              <iframe
+                key={`${streetViewTarget.mode}-${streetViewTarget.lat.toFixed(6)},${streetViewTarget.lng.toFixed(6)}`}
+                src={embedUrl}
+                title={`街景预览 ${streetViewTarget.title}`}
+                className="streetview-pip-frame"
+                loading="lazy"
+                allowFullScreen
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            )}
           </div>
         )
       })()}
