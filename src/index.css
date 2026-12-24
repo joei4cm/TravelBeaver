@@ -4705,6 +4705,42 @@ img {
   border-color: var(--border-default);
 }
 
+/* Explore Result Sort Bar */
+.mw-sort-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.mw-sort-chip {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--t-fast);
+}
+.mw-sort-chip:hover {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+.mw-sort-chip.active {
+  background: rgba(2, 132, 199, 0.12);
+  border-color: rgba(2, 132, 199, 0.45);
+  color: #0369a1;
+  font-weight: 600;
+}
+[data-theme="dark"] .mw-sort-chip.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+
+
 
 
 

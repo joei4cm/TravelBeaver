@@ -157,6 +157,7 @@ export function MapWorkspace({
   const [dataSourceLabel, setDataSourceLabel] = useState('')
   const [expandedPlaceId, setExpandedPlaceId] = useState<string | null>(null)
   const [lastCatHint, setLastCatHint] = useState<PlaceCategory | 'all'>('all')
+  const [exploreSort, setExploreSort] = useState<'smart' | 'popular' | 'rating' | 'distance' | 'default'>('smart')
 
   useEffect(() => {
     setSearchRegion(trip.region || '')
@@ -187,6 +188,37 @@ export function MapWorkspace({
       lng: scheduledStops.reduce((s, x) => s + x.lng, 0) / scheduledStops.length,
     }
   }, [scheduledStops])
+
+  const sortedExplorePlaces = useMemo(() => {
+    if (explorePlaces.length <= 1 || exploreSort === 'default') return explorePlaces
+    const list = [...explorePlaces]
+    const smartScore = (p: ExplorePlace) => {
+      const rating = p.rating ?? 3.8
+      const pop = Math.log10((p.userRatingCount ?? 0) + 1) // 0 ~ 5
+      const openBonus = p.openNow === true ? 0.35 : p.openNow === false ? -0.25 : 0
+      const distPenalty =
+        typeof p.distanceKm === 'number' ? Math.min(p.distanceKm / 12, 1.5) * 0.4 : 0
+      return rating * 1.15 + pop * 0.8 + openBonus - distPenalty
+    }
+    list.sort((a, b) => {
+      if (exploreSort === 'smart') return smartScore(b) - smartScore(a)
+      if (exploreSort === 'popular') {
+        const diff = (b.userRatingCount ?? -1) - (a.userRatingCount ?? -1)
+        return diff !== 0 ? diff : (b.rating ?? 0) - (a.rating ?? 0)
+      }
+      if (exploreSort === 'rating') {
+        const diff = (b.rating ?? -1) - (a.rating ?? -1)
+        return diff !== 0 ? diff : (b.userRatingCount ?? 0) - (a.userRatingCount ?? 0)
+      }
+      if (exploreSort === 'distance') {
+        const da = typeof a.distanceKm === 'number' ? a.distanceKm : Number.POSITIVE_INFINITY
+        const db = typeof b.distanceKm === 'number' ? b.distanceKm : Number.POSITIVE_INFINITY
+        return da - db
+      }
+      return 0
+    })
+    return list
+  }, [explorePlaces, exploreSort])
 
   function focusOnPlaces(list: ExplorePlace[]) {
     if (!list.length) return
@@ -431,6 +463,29 @@ export function MapWorkspace({
         </button>
       </div>
 
+      {explorePlaces.length > 1 && (
+        <div className="mw-sort-bar" role="group" aria-label="排序方式">
+          {(
+            [
+              { id: 'smart', label: '智能排序' },
+              { id: 'popular', label: '受欢迎度' },
+              { id: 'rating', label: '评分最高' },
+              { id: 'distance', label: '距离最近' },
+              { id: 'default', label: '默认' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className={`mw-sort-chip ${exploreSort === opt.id ? 'active' : ''}`}
+              onClick={() => setExploreSort(opt.id)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {explorePlaces.length === 0 ? (
         <div className="empty-state" style={{ padding: '26px 12px' }}>
           <Compass size={24} style={{ color: 'var(--accent-terracotta)' }} />
@@ -443,7 +498,7 @@ export function MapWorkspace({
         </div>
       ) : (
         <div className="mw-stop-list">
-          {explorePlaces.map((place, idx) => {
+          {sortedExplorePlaces.map((place, idx) => {
             const isExpanded = expandedPlaceId === place.id
             const reviewCount = place.reviews?.length || 0
             const hasDetails = Boolean(place.editorialSummary || reviewCount > 0 || place.googleMapsUri)
@@ -580,7 +635,7 @@ export function MapWorkspace({
       <div className="map-workspace-canvas">
         <MapView
           stops={scheduledStops}
-          previewPlaces={panelMode === 'explore' ? explorePlaces : []}
+          previewPlaces={panelMode === 'explore' ? sortedExplorePlaces : []}
           activeDay={activeDay === 'draft' ? 'all' : activeDay}
           selectedStopId={selectedStopId}
           focusPoint={focusPoint}
