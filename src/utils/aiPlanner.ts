@@ -227,9 +227,33 @@ export async function deleteAiConfig(): Promise<void> {
   }
 }
 
+function isTransientNetworkError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '')
+  return /load failed|failed to fetch|networkerror|network request failed|abort/i.test(msg)
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 async function callLlmViaWorker(
   messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
-  options?: { json?: boolean; temperature?: number; maxTokens?: number },
+  options?: {
+    json?: boolean
+    temperature?: number
+    maxTokens?: number
+    onRetry?: () => void
+  },
 ): Promise<string> {
   const token = getAuthToken()
   if (!API_BASE || !token) {
@@ -239,23 +263,55 @@ async function callLlmViaWorker(
   const body: Record<string, unknown> = {
     messages,
     temperature: options?.temperature ?? 0.35,
-    maxTokens: options?.maxTokens ?? 2400,
+    maxTokens: options?.maxTokens ?? 2600,
   }
   if (options?.json) body.responseFormat = 'json_object'
 
-  const res = await fetch(`${API_BASE}/api/ai/chat`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(body),
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    throw new Error(data?.error || `模型代理请求失败 (${res.status})`)
+  const maxAttempts = 2
+  let lastErr: unknown = null
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 80000)
+    try {
+      const res = await fetch(`${API_BASE}/api/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+        signal: ctrl.signal,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts) {
+          options?.onRetry?.()
+          await new Promise((r) => setTimeout(r, 900))
+          continue
+        }
+        throw new Error(data?.error || `模型代理请求失败 (${res.status})`)
+      }
+      return String(data?.content || '')
+    } catch (err) {
+      lastErr = err
+      if (attempt < maxAttempts && isTransientNetworkError(err)) {
+        options?.onRetry?.()
+        await new Promise((r) => setTimeout(r, 900))
+        continue
+      }
+      break
+    } finally {
+      clearTimeout(timer)
+    }
   }
-  return String(data?.content || '')
+
+  if (isTransientNetworkError(lastErr)) {
+    throw new Error(
+      '连接超时或网络波动（Load failed）。长提示词已自动重试一次，建议精简描述或分天发给小狸，或在「设置 → AI 模型配置」换用响应更快的模型。',
+    )
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('请求失败，请检查模型配置后重试。')
 }
 
 function safeParseJson<T>(raw: string): T | null {
@@ -316,10 +372,17 @@ export type AiPlanChange =
       title: string
     }
 
+export interface AiExperience {
+  highlights?: string[]
+  warnings?: string[]
+  tips?: string[]
+}
+
 export interface AiPlanResult {
   reply: string
   action: 'create_trip' | 'update_trip' | 'none'
   searchedPlacesCount: number
+  experience?: AiExperience
   newTrip?: Trip
   changes?: AiPlanChange[]
 }
@@ -328,7 +391,11 @@ export async function runGroundedAiPlanner(
   userPrompt: string,
   activeTrip: Trip,
   onProgress?: (stage: string) => void,
+  preferredMode: 'auto' | 'create_trip' = 'auto',
 ): Promise<AiPlanResult> {
+  const isLongPrompt = userPrompt.length > 180
+  const retryNotice = () => onProgress?.('连接波动，小狸正在自动重试…')
+
   // ── Stage 1: Ask LLM what real-world places/queries to search ──
   onProgress?.('正在理解需求并规划实时检索词…')
   const stage1Sys = `你是海狸旅行的规划助手。请分析用户请求并返回 JSON：
@@ -337,7 +404,7 @@ export async function runGroundedAiPlanner(
   "searchQueries": ["关键词1", "关键词2", ...]
 }
 规则：
-1. 如果用户想新建行程，intent 为 "create_trip"，给出 3~6 个具体城市+地标/美食/景点搜索词（如 "东京 浅草寺"、"东京 咖啡"）。
+1. ${preferredMode === 'create_trip' ? '用户已明确要求新建行程，intent 必须为 "create_trip"。' : '如果用户想新建行程，intent 为 "create_trip"。'}给出 3~6 个具体城市+地标/美食/景点搜索词（如 "东京 浅草寺"、"东京 咖啡"）。
 2. 如果用户想向现有行程加餐厅/景点或优化，intent 为 "update_trip"，只给需要联网查的新地点搜索词（若只是重排已有地点，可留空数组 []）。
 3. 仅返回合法 JSON，不要多余文字。`
 
@@ -349,15 +416,20 @@ export async function runGroundedAiPlanner(
         content: `当前行程：「${activeTrip.title}」（${activeTrip.region}，${activeTrip.startDate} 起共 ${activeTrip.days} 天，已有 ${activeTrip.stops.length} 个节点）。\n用户请求：${userPrompt}`,
       },
     ],
-    { json: true, temperature: 0.2, maxTokens: 400 },
+    { json: true, temperature: 0.2, maxTokens: 450, onRetry: retryNotice },
   )
 
   const planMeta = safeParseJson<{
     intent?: 'create_trip' | 'update_trip' | 'answer'
     searchQueries?: string[]
-  }>(stage1Raw) || { intent: 'update_trip', searchQueries: [] }
+  }>(stage1Raw) || {
+    intent: preferredMode === 'create_trip' ? 'create_trip' : 'update_trip',
+    searchQueries: [],
+  }
+  const effectiveIntent =
+    preferredMode === 'create_trip' ? 'create_trip' : planMeta.intent || 'update_trip'
 
-  // ── Stage 2: Execute live Google Places (fallback: Nominatim) searches ──
+  // ── Stage 2: Execute live Google Places (fallback: Nominatim) searches with strict timeout ──
   const queries = (planMeta.searchQueries || []).filter(Boolean).slice(0, 6)
   const verifiedPlaces: ExplorePlace[] = []
   const seenKey = new Set<string>()
@@ -366,25 +438,35 @@ export async function runGroundedAiPlanner(
     onProgress?.(`正在联网检索真实地点（${queries.length} 组）…`)
     const gKey = loadGoogleMapsApiKey()
     const results = await Promise.all(
-      queries.map(async (q) => {
-        if (gKey) {
-          const g = await searchGooglePlacesLive(q, undefined, undefined, gKey, 0)
-          if (g.length > 0) return g.slice(0, 4)
-        }
-        const n = await searchGeocodeNominatim(q)
-        return n.slice(0, 3).map((h, i) => ({
-          id: `osm-${Date.now()}-${i}`,
-          title: h.title,
-          subtitle: h.subtitle,
-          category: 'sight' as PlaceCategory,
-          lat: h.lat,
-          lng: h.lng,
-          address: h.subtitle,
-          audiences: ['solo', 'couple'] as ExplorePlace['audiences'],
-          notes: h.subtitle || '',
-          source: 'osm_live' as const,
-        }))
-      }),
+      queries.map((q) =>
+        withTimeout(
+          (async () => {
+            try {
+              if (gKey) {
+                const g = await searchGooglePlacesLive(q, undefined, undefined, gKey, 0)
+                if (g.length > 0) return g.slice(0, 3)
+              }
+              const n = await searchGeocodeNominatim(q)
+              return n.slice(0, 3).map((h, i) => ({
+                id: `osm-${Date.now()}-${i}`,
+                title: h.title,
+                subtitle: h.subtitle,
+                category: 'sight' as PlaceCategory,
+                lat: h.lat,
+                lng: h.lng,
+                address: h.subtitle,
+                audiences: ['solo', 'couple'] as ExplorePlace['audiences'],
+                notes: h.subtitle || '',
+                source: 'osm_live' as const,
+              }))
+            } catch {
+              return []
+            }
+          })(),
+          6500,
+          [],
+        ),
+      ),
     )
     for (const list of results) {
       for (const p of list) {
@@ -396,9 +478,9 @@ export async function runGroundedAiPlanner(
     }
   }
 
-  // Build indexed reference map so LLM can ONLY pick verified real places (never hallucinate coords!)
+  // Build indexed reference map (compact to avoid huge payloads on long prompts)
   const placeMap = new Map<string, ExplorePlace>()
-  const placeCatalog = verifiedPlaces.slice(0, 20).map((p, idx) => {
+  const placeCatalog = verifiedPlaces.slice(0, isLongPrompt ? 16 : 20).map((p, idx) => {
     const ref = `P${idx + 1}`
     placeMap.set(ref, p)
     return {
@@ -406,38 +488,57 @@ export async function runGroundedAiPlanner(
       title: p.title,
       category: p.category,
       rating: p.rating,
-      address: p.address,
+      address: p.address ? p.address.slice(0, 48) : undefined,
     }
   })
 
-  const compactStops = activeTrip.stops.map((s) => ({
-    id: s.id,
-    dayIndex: s.dayIndex,
-    endDayIndex: s.endDayIndex,
-    startTime: s.startTime,
-    endTime: s.endTime,
-    durationMinutes: s.durationMinutes,
-    title: s.title,
-    category: s.category,
-    transitType: s.transitType,
-    status: s.status,
-    notes: s.notes ? s.notes.slice(0, 120) : undefined,
-    assignees: s.assignees,
-    lat: Number(s.lat.toFixed(4)),
-    lng: Number(s.lng.toFixed(4)),
-  }))
+  const compactStops =
+    effectiveIntent === 'create_trip' && isLongPrompt
+      ? [] // Keep payload lean when directly creating a brand-new trip from a long prompt
+      : activeTrip.stops.map((s) => ({
+          id: s.id,
+          dayIndex: s.dayIndex,
+          endDayIndex: s.endDayIndex,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          durationMinutes: s.durationMinutes,
+          title: s.title,
+          category: s.category,
+          transitType: s.transitType,
+          status: s.status,
+          notes: s.notes ? s.notes.slice(0, 80) : undefined,
+          assignees: s.assignees,
+          lat: Number(s.lat.toFixed(4)),
+          lng: Number(s.lng.toFixed(4)),
+        }))
 
-  // ── Stage 3: Ask LLM to produce structured grounded action plan ──
-  onProgress?.('正在结合真实地点与坐标编排方案…')
+  // ── Stage 3: Ask LLM to produce structured grounded action plan + experience notes ──
+  onProgress?.('正在结合真实地点与合理节奏编排方案…')
   const stage2Sys = `你是海狸旅行的资深行程规划师「小狸」。
-新增地点时，你必须**只使用**提供的真实地点清单（ref 如 "P1"），严禁编造经纬度或不存在的店铺。
-修改/移动/删除已有日程时，请准确引用 currentTrip.stops 里的 id（0-based 的 dayIndex：第1天为0，第2天为1，想去清单为-1）。
-请严格返回以下 JSON 格式之一：
+【核心原则】
+1. 地点真实性：优先使用 verifiedPlaces 清单的 ref（如 "P1"）；新建行程时，如果用户点名了清单里没有的真实地点，也允许填写 "title"（不要编造经纬度），前端会自动联网定位。
+2. 修改/移动/删除已有日程时，准确引用 currentTrip.stops 里的 id（0-based dayIndex：第1天为0，第2天为1，想去清单为-1）。
+3. **更科学的时间规划**：
+   - 按品类给足真实停留时长（博物馆/主题乐园 90~150 分钟、地标景点 60~90 分钟、正餐 60~75 分钟、咖啡/小店 45~60 分钟、公园 60~120 分钟）。
+   - 相邻节点之间预留 15~45 分钟通勤与缓冲时间，严禁时间重叠。
+   - 合理安排用餐窗口（午餐 11:30~13:30，晚餐 17:30~19:30），同一天尽量把地理位置接近的景点排在一起减少折返。
+   - 留意开放时间、季节昼夜、带娃/老人节奏、入住/退房与机场登机缓冲。
+4. **必须输出经验模块 experience**（每项 2~4 条简洁实用的中文短句）：
+   - "highlights": 行程亮点（最值得体验的特色/景观/美食）
+   - "warnings": 提醒与避坑（预约要求、营业时间、天气装备、交通/排队坑）
+   - "tips": 游玩建议（动线窍门、带娃/省力建议、拍照或错峰时机）
+
+请严格返回以下 JSON 格式之一（不要输出多余解释）：
 
 若新建行程：
 {
   "action": "create_trip",
-  "reply": "简明中文说明你的规划思路（2-4句）",
+  "reply": "简明中文说明规划思路（2-4句）",
+  "experience": {
+    "highlights": ["亮点1", "亮点2"],
+    "warnings": ["提醒1", "提醒2"],
+    "tips": ["建议1", "建议2"]
+  },
   "trip": {
     "title": "标题",
     "subtitle": "一句话简介",
@@ -446,7 +547,7 @@ export async function runGroundedAiPlanner(
     "days": 4,
     "currency": "JPY",
     "stops": [
-      { "placeRef": "P1", "dayIndex": 0, "startTime": "09:30", "durationMinutes": 90, "notes": "推荐理由" }
+      { "placeRef": "P1", "title": "地点名（无placeRef时必填）", "category": "sight", "dayIndex": 0, "startTime": "09:30", "durationMinutes": 90, "notes": "推荐理由与要点" }
     ]
   }
 }
@@ -454,7 +555,12 @@ export async function runGroundedAiPlanner(
 若调整现有行程（支持新增/修改/移动/删除）：
 {
   "action": "update_trip",
-  "reply": "简明中文说明做了哪些调整（2-4句）",
+  "reply": "简明中文说明调整思路（2-4句）",
+  "experience": {
+    "highlights": ["亮点1", "亮点2"],
+    "warnings": ["提醒1", "提醒2"],
+    "tips": ["建议1", "建议2"]
+  },
   "changes": [
     { "type": "add_stop", "placeRef": "P1", "dayIndex": 1, "startTime": "12:00", "durationMinutes": 75, "notes": "推荐理由" },
     { "type": "update_stop", "stopId": "已有stop的id", "title": "可选新标题", "startTime": "14:00", "endTime": "15:30", "durationMinutes": 90, "notes": "新备注", "assignees": ["名字"] },
@@ -464,7 +570,15 @@ export async function runGroundedAiPlanner(
 }
 
 若仅回答问题无需改动：
-{ "action": "none", "reply": "中文回复" }`
+{
+  "action": "none",
+  "reply": "中文回复",
+  "experience": {
+    "highlights": ["亮点1"],
+    "warnings": ["提醒1"],
+    "tips": ["建议1"]
+  }
+}`
 
   const stage2Raw = await callLlmViaWorker(
     [
@@ -473,23 +587,37 @@ export async function runGroundedAiPlanner(
         role: 'user',
         content: JSON.stringify({
           userRequest: userPrompt,
-          currentTrip: {
-            title: activeTrip.title,
-            region: activeTrip.region,
-            startDate: activeTrip.startDate,
-            days: activeTrip.days,
-            stops: compactStops,
-          },
+          preferredMode,
+          currentTrip:
+            compactStops.length > 0
+              ? {
+                  title: activeTrip.title,
+                  region: activeTrip.region,
+                  startDate: activeTrip.startDate,
+                  days: activeTrip.days,
+                  stops: compactStops,
+                }
+              : {
+                  region: activeTrip.region,
+                  startDate: activeTrip.startDate,
+                  days: activeTrip.days,
+                },
           verifiedPlaces: placeCatalog,
         }),
       },
     ],
-    { json: true, temperature: 0.35, maxTokens: 2600 },
+    {
+      json: true,
+      temperature: 0.35,
+      maxTokens: effectiveIntent === 'create_trip' || isLongPrompt ? 3800 : 2800,
+      onRetry: retryNotice,
+    },
   )
 
   const parsed = safeParseJson<{
     action?: 'create_trip' | 'update_trip' | 'none'
     reply?: string
+    experience?: AiExperience
     trip?: {
       title?: string
       subtitle?: string
@@ -498,7 +626,9 @@ export async function runGroundedAiPlanner(
       days?: number
       currency?: string
       stops?: {
-        placeRef: string
+        placeRef?: string
+        title?: string
+        category?: PlaceCategory
         dayIndex: number | string
         startTime?: string
         durationMinutes?: number | string
@@ -611,19 +741,77 @@ export async function runGroundedAiPlanner(
     return fallback
   }
 
-  // ── Stage 4: Resolve every placeRef back to real verified Google Places / OSM coords ──
+  const normalizeExperience = (exp?: AiExperience): AiExperience | undefined => {
+    if (!exp || typeof exp !== 'object') return undefined
+    const clean = (arr?: unknown) =>
+      Array.isArray(arr)
+        ? arr
+            .map((x) => (typeof x === 'string' ? x.trim() : ''))
+            .filter(Boolean)
+            .slice(0, 5)
+        : []
+    const highlights = clean(exp.highlights)
+    const warnings = clean(exp.warnings)
+    const tips = clean(exp.tips)
+    if (!highlights.length && !warnings.length && !tips.length) return undefined
+    return { highlights, warnings, tips }
+  }
+  const experience = normalizeExperience(parsed.experience)
+
+  // ── Stage 4: Resolve every placeRef (or fallback-geocode title) to real coordinates ──
   if (parsed.action === 'create_trip' && parsed.trip) {
+    const rawStops = parsed.trip.stops || []
+    const regionHint = parsed.trip.region || activeTrip.region || ''
+    const gKey = loadGoogleMapsApiKey()
+    let extraGeocoded = 0
     const resolvedStops: TravelStop[] = []
-    ;(parsed.trip.stops || []).forEach((s, idx) => {
-      const real = resolvePlace(s.placeRef)
-      if (!real) return
+
+    for (let idx = 0; idx < rawStops.length; idx++) {
+      const s = rawStops[idx]
+      let real = resolvePlace(s.placeRef, s.title)
+      if (!real && s.title && extraGeocoded < 8) {
+        extraGeocoded++
+        onProgress?.(`正在定位「${s.title}」…`)
+        const q = regionHint && !s.title.includes(regionHint) ? `${regionHint} ${s.title}` : s.title
+        real = await withTimeout(
+          (async (): Promise<ExplorePlace | undefined> => {
+            try {
+              if (gKey) {
+                const g = await searchGooglePlacesLive(q, undefined, undefined, gKey, 0)
+                if (g.length > 0) return g[0]
+              }
+              const n = await searchGeocodeNominatim(q)
+              if (n.length > 0) {
+                return {
+                  id: `osm-fill-${Date.now()}-${idx}`,
+                  title: s.title || n[0].title,
+                  subtitle: n[0].subtitle,
+                  category: s.category || 'sight',
+                  lat: n[0].lat,
+                  lng: n[0].lng,
+                  address: n[0].subtitle,
+                  audiences: ['solo', 'couple'],
+                  notes: s.notes || '',
+                  source: 'osm_live',
+                }
+              }
+            } catch {
+              return undefined
+            }
+            return undefined
+          })(),
+          5000,
+          undefined,
+        )
+      }
+      if (!real) continue
       resolvedStops.push({
         id: `ai-${Date.now().toString(36)}-${idx}`,
         dayIndex: Math.max(0, parseDayIdx(s.dayIndex, 0)),
         order: idx,
-        title: real.title,
+        title: s.title || real.title,
         subtitle: real.subtitle,
-        category: real.category,
+        category: s.category || real.category,
         status: 'planned',
         lat: real.lat,
         lng: real.lng,
@@ -631,16 +819,17 @@ export async function runGroundedAiPlanner(
         startTime: s.startTime || '10:00',
         durationMinutes: Number(s.durationMinutes) || 90,
         notes: s.notes || real.notes,
-        source: 'google_maps',
+        source: real.source === 'osm_live' ? 'manual' : 'google_maps',
       })
-    })
+    }
+    const maxDayIdx = resolvedStops.reduce((m, st) => Math.max(m, st.dayIndex), 0)
     const newTrip: Trip = {
       id: `trip-ai-${Date.now().toString(36)}`,
       title: parsed.trip.title || '小狸定制行程',
       subtitle: parsed.trip.subtitle || '基于实时地图数据生成的定制路线。',
       region: parsed.trip.region || activeTrip.region,
       startDate: parsed.trip.startDate || activeTrip.startDate,
-      days: Math.max(1, Math.min(30, Number(parsed.trip.days) || 4)),
+      days: Math.max(1, Math.min(30, Math.max(Number(parsed.trip.days) || 4, maxDayIdx + 1))),
       currency: parsed.trip.currency || activeTrip.currency || 'CNY',
       travelers: activeTrip.travelers || 2,
       coverImage: './images/paris-cover.jpg',
@@ -651,7 +840,8 @@ export async function runGroundedAiPlanner(
     return {
       reply: parsed.reply || `已为你规划好「${newTrip.title}」，共 ${resolvedStops.length} 个真实地点。`,
       action: 'create_trip',
-      searchedPlacesCount: verifiedPlaces.length,
+      searchedPlacesCount: verifiedPlaces.length + extraGeocoded,
+      experience,
       newTrip,
     }
   }
@@ -735,6 +925,7 @@ export async function runGroundedAiPlanner(
       reply: parsed.reply || '小狸已生成行程调整建议，确认后即可应用。',
       action: resolvedChanges.length > 0 ? 'update_trip' : 'none',
       searchedPlacesCount: verifiedPlaces.length,
+      experience,
       changes: resolvedChanges,
     }
   }
@@ -743,5 +934,6 @@ export async function runGroundedAiPlanner(
     reply: parsed.reply || '已完成分析。',
     action: 'none',
     searchedPlacesCount: verifiedPlaces.length,
+    experience,
   }
 }

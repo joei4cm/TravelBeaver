@@ -839,6 +839,21 @@ export default {
         return jsonResponse({ error: 'messages 不能为空' }, allowedOrigin, 400)
       }
 
+      const safeMaxTokens = Math.max(
+        256,
+        Math.min(4096, typeof body?.maxTokens === 'number' ? Math.round(body.maxTokens) : 3000),
+      )
+
+      const fetchWithTimeout = async (target, init, timeoutMs = 75000) => {
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+        try {
+          return await fetch(target, { ...init, signal: ctrl.signal })
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+
       try {
         // Protocol A: Anthropic native /v1/messages
         if (cfg.provider === 'anthropic' || cfg.npm === '@ai-sdk/anthropic') {
@@ -847,7 +862,7 @@ export default {
             .map((m) => m.content)
             .join('\n\n')
           const nonSystem = messages.filter((m) => m.role !== 'system')
-          const upstream = await fetch(`${cfg.baseUrl.replace(/\/+$/, '')}/messages`, {
+          const upstream = await fetchWithTimeout(`${cfg.baseUrl.replace(/\/+$/, '')}/messages`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -856,7 +871,7 @@ export default {
             },
             body: JSON.stringify({
               model: cfg.model,
-              max_tokens: typeof body?.maxTokens === 'number' ? body.maxTokens : 2200,
+              max_tokens: safeMaxTokens,
               system: systemText || undefined,
               messages: nonSystem,
             }),
@@ -905,14 +920,14 @@ export default {
           model: cfg.model,
           messages,
           temperature: typeof body?.temperature === 'number' ? body.temperature : 0.4,
-          max_tokens: typeof body?.maxTokens === 'number' ? body.maxTokens : 3000,
+          max_tokens: safeMaxTokens,
         }
         if (body?.responseFormat === 'json_object') {
           payload.response_format = { type: 'json_object' }
         }
 
         const sendUpstream = async () => {
-          const r = await fetch(endpoint, {
+          const r = await fetchWithTimeout(endpoint, {
             method: 'POST',
             headers: reqHeaders,
             body: JSON.stringify(payload),
@@ -979,10 +994,15 @@ export default {
           allowedOrigin,
         )
       } catch (err) {
+        const isAbort = err?.name === 'AbortError'
         return jsonResponse(
-          { error: `请求模型服务失败：${err?.message || '网络异常'}` },
+          {
+            error: isAbort
+              ? '模型响应超时（>75秒）。长提示词建议精简或拆分为多轮发送，或在设置中换更快的模型。'
+              : `请求模型服务失败：${err?.message || '网络异常'}`,
+          },
           allowedOrigin,
-          502,
+          isAbort ? 504 : 502,
         )
       }
     }

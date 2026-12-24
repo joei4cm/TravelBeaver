@@ -2996,12 +2996,23 @@ img {
   scrollbar-width: thin;
 }
 
-/* Wrapped Day Grid — shows ALL days simultaneously (no clipped Day 5-9!) */
+/* Wrapped Day Grid — sticky while scrolling itinerary so Dx switching stays pinned */
 .mw-day-grid {
+  position: sticky;
+  top: -6px;
+  z-index: 15;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
-  margin-bottom: 9px;
+  margin: -6px -12px 9px;
+  padding: 8px 12px 9px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+[data-theme="dark"] .mw-day-grid {
+  background: rgba(22, 29, 36, 0.96);
 }
 
 .mw-day-pill {
@@ -4371,6 +4382,104 @@ img {
 [data-theme="dark"] .transit-ticket-row.flight-abnormal {
   background: rgba(217, 119, 6, 0.14);
 }
+
+/* AI Assistant Mode Bar, Textarea & Structured Experience Card */
+.ai-mode-bar {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px 0;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+}
+.ai-mode-chip {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--t-fast);
+}
+.ai-mode-chip:hover {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+.ai-mode-chip.active {
+  background: var(--accent-primary, var(--accent-terracotta));
+  border-color: transparent;
+  color: #fff;
+}
+.ai-textarea {
+  min-height: 44px;
+  max-height: 120px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.ai-experience-card {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+}
+.ai-exp-section {
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--ink-primary);
+}
+.ai-exp-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.ai-exp-section.highlight .ai-exp-head {
+  color: var(--accent-pine, #1f6b55);
+}
+.ai-exp-section.warning .ai-exp-head {
+  color: #b45309;
+}
+.ai-exp-section.tip .ai-exp-head {
+  color: var(--accent-primary, var(--accent-terracotta));
+}
+.ai-exp-section ul {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--ink-secondary);
+}
+.ai-exp-section li {
+  margin-bottom: 2px;
+}
+
+[data-theme="dark"] .ai-mode-bar {
+  background: rgba(22, 29, 36, 0.96);
+}
+[data-theme="dark"] .ai-experience-card {
+  background: rgba(15, 21, 27, 0.65);
+  border-color: var(--border-default);
+}
+[data-theme="dark"] .ai-exp-section.highlight .ai-exp-head {
+  color: #6ee7b7;
+}
+[data-theme="dark"] .ai-exp-section.warning .ai-exp-head {
+  color: #fcd34d;
+}
+[data-theme="dark"] .ai-exp-section.tip .ai-exp-head {
+  color: #93c5fd;
+}
+
 
 
 

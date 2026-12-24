@@ -656,15 +656,6 @@ export function MapWorkspace({
             </div>
             <button
               type="button"
-              className={`mw-explore-toggle-btn ${isExploreOpen ? 'active' : ''}`}
-              onClick={() => onChangePanelMode(isExploreOpen ? 'itinerary' : 'explore')}
-              title={isExploreOpen ? '关闭发现探索栏' : '在右侧展开搜索与候选栏'}
-            >
-              <Compass size={13.5} />
-              <span>{isExploreOpen ? '收起探索' : '发现探索'}</span>
-            </button>
-            <button
-              type="button"
               className="icon-btn mw-desktop-collapse"
               onClick={() => setPanelCollapsed(true)}
               title="收起面板查看完整地图"
@@ -906,13 +897,21 @@ export function MapWorkspace({
                 </div>
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className={`btn btn-sm ${isExploreOpen ? 'btn-secondary' : 'btn-primary'}`}
                   style={{ height: 26, padding: '0 9px', fontSize: 11.5, flexShrink: 0 }}
                   onClick={() => {
-                    onChangePanelMode('explore')
+                    onChangePanelMode(isExploreOpen ? 'itinerary' : 'explore')
                   }}
                 >
-                  <Plus size={12} /> {lang === 'en' ? 'Add' : lang === 'ja' ? '追加' : '添加'}
+                  {isExploreOpen ? (
+                    <>
+                      <X size={12} /> {lang === 'en' ? 'Close Explore' : lang === 'ja' ? '探索を閉じる' : '收起探索'}
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={12} /> {lang === 'en' ? 'Add' : lang === 'ja' ? '追加' : '添加'}
+                    </>
+                  )}
                 </button>
               </div>
 
