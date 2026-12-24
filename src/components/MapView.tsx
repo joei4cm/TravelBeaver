@@ -87,6 +87,12 @@ interface CoordPoint {
   address?: string
   category?: PlaceCategory
   rating?: number
+  userRatingCount?: number
+  editorialSummary?: string
+  openNow?: boolean
+  priceLevel?: string
+  reviews?: ExplorePlace['reviews']
+  googleMapsUri?: string
   loading?: boolean
   nearby?: ExplorePlace[]
 }
@@ -661,7 +667,15 @@ export function MapView({
           lat: p.lat,
           lng: p.lng,
           label: p.title,
-          address: p.editorialSummary || p.address,
+          address: p.address,
+          category: p.category,
+          rating: p.rating,
+          userRatingCount: p.userRatingCount,
+          editorialSummary: p.editorialSummary,
+          openNow: p.openNow,
+          priceLevel: p.priceLevel,
+          reviews: p.reviews,
+          googleMapsUri: p.googleMapsUri,
         })
       })
     })
@@ -1248,6 +1262,21 @@ export function MapView({
                 {selectedPoint.rating && (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11, color: '#B87D3B', fontWeight: 600 }}>
                     <Star size={11} fill="#B87D3B" /> {selectedPoint.rating}
+                    {typeof selectedPoint.userRatingCount === 'number' && (
+                      <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>
+                        ({selectedPoint.userRatingCount.toLocaleString()})
+                      </span>
+                    )}
+                  </span>
+                )}
+                {typeof selectedPoint.openNow === 'boolean' && (
+                  <span className={`mw-open-pill ${selectedPoint.openNow ? 'open' : 'closed'}`}>
+                    {selectedPoint.openNow ? '营业中' : '已打烊'}
+                  </span>
+                )}
+                {selectedPoint.priceLevel && (
+                  <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                    {selectedPoint.priceLevel}
                   </span>
                 )}
                 {!selectedPoint.loading && (
@@ -1265,10 +1294,9 @@ export function MapView({
                   style={{
                     fontSize: 11.5,
                     color: 'var(--ink-muted)',
-                    marginTop: 2,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
+                    marginTop: 3,
+                    lineHeight: 1.45,
+                    wordBreak: 'break-word',
                   }}
                 >
                   {selectedPoint.address}
@@ -1284,6 +1312,29 @@ export function MapView({
               <X size={14} />
             </button>
           </div>
+
+          {!selectedPoint.loading && selectedPoint.editorialSummary && (
+            <div className="map-place-notes">{selectedPoint.editorialSummary}</div>
+          )}
+
+          {!selectedPoint.loading && selectedPoint.reviews && selectedPoint.reviews.length > 0 && (
+            <div className="mw-explore-reviews-box" style={{ marginTop: 0, maxHeight: 180 }}>
+              {selectedPoint.reviews.slice(0, 3).map((rv, rIdx) => (
+                <div key={rIdx} className="mw-review-item">
+                  <div className="mw-review-head">
+                    <span className="mw-review-author">{rv.author}</span>
+                    <span className="mw-review-meta">
+                      {typeof rv.rating === 'number' && (
+                        <span style={{ color: '#B87D3B', fontWeight: 600 }}>★ {rv.rating}</span>
+                      )}
+                      {rv.relativeTime && <span>{rv.relativeTime}</span>}
+                    </span>
+                  </div>
+                  <p className="mw-review-text">{rv.text}</p>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Vertical scrollable list of nearby POIs so full place names are always readable */}
           {selectedPoint.nearby && selectedPoint.nearby.length > 1 && (
