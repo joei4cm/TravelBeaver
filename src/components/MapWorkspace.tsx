@@ -673,34 +673,6 @@ export function MapWorkspace({
             </button>
           </div>
 
-          {/* Mobile-only segmented switcher: 日程 | 探索 */}
-          <div className="mw-mode-switch" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={panelMode === 'itinerary'}
-              className={`mw-mode-btn ${panelMode === 'itinerary' ? 'active' : ''}`}
-              onClick={() => {
-                onChangePanelMode('itinerary')
-                setMobileSheetExpanded(true)
-              }}
-            >
-              日程规划
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={panelMode === 'explore'}
-              className={`mw-mode-btn ${panelMode === 'explore' ? 'active' : ''}`}
-              onClick={() => {
-                onChangePanelMode('explore')
-                setMobileSheetExpanded(true)
-              }}
-            >
-              发现探索
-            </button>
-          </div>
-
           {/* Scrollable body: Itinerary always visible on desktop */}
           <div className="mw-panel-body">
             <div className="mw-itinerary-pane">
@@ -1256,7 +1228,23 @@ export function MapWorkspace({
               )}
             </div>
             {/* Mobile-only explore view inside bottom sheet */}
-            <div className="mw-explore-mobile-pane">{renderExploreBody()}</div>
+            <div className="mw-explore-mobile-pane">
+              <div className="mw-explore-drawer-head" style={{ padding: '4px 0 8px', marginBottom: 8 }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Compass size={14} style={{ color: 'var(--accent-terracotta)' }} />
+                  <span className="mw-explore-drawer-title" style={{ fontSize: 13.5 }}>发现探索</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+                  onClick={() => onChangePanelMode('itinerary')}
+                >
+                  <X size={12} /> 收起探索
+                </button>
+              </div>
+              {renderExploreBody()}
+            </div>
           </div>
         </aside>
 
