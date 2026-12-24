@@ -4844,6 +4844,228 @@ img {
   background: rgba(248, 113, 113, 0.16);
 }
 
+/* Compact City Switcher Pill & Popover (replaces wide top search box) */
+.mw-city-wrap {
+  position: absolute;
+  top: 14px;
+  left: 420px;
+  z-index: 465;
+  transition: left var(--t-fast);
+}
+.mw-city-wrap.panel-closed {
+  left: 146px;
+}
+.mw-city-wrap.explore-open {
+  left: 774px;
+}
+.mw-city-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-md);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 210px;
+  transition: border-color var(--t-fast), box-shadow var(--t-fast), background-color var(--t-fast);
+}
+.mw-city-pill:hover,
+.mw-city-pill.active {
+  border-color: var(--accent-primary, var(--accent-terracotta));
+  box-shadow: var(--shadow-lg);
+}
+.mw-city-pill-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mw-city-popover {
+  position: absolute;
+  top: 44px;
+  left: 0;
+  width: 288px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 11px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: popIn var(--t-fast);
+}
+.mw-city-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+.mw-city-popover-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 6px;
+}
+.mw-city-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--t-fast);
+}
+.mw-city-action-btn:hover:not(:disabled) {
+  background: var(--bg-canvas);
+}
+.mw-city-action-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* Inline clear × button inside Explore keyword search input */
+.mw-input-clear {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: var(--bg-surface-tint);
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.mw-input-clear:hover {
+  color: var(--ink-primary);
+  background: var(--border-subtle);
+}
+
+/* Bidirectional Explore Highlight Sync (list card <-> map E# pin) */
+.tb-explore-marker.active {
+  width: 34px;
+  height: 34px;
+  background: #0284c7;
+  border: 2.5px solid #ffffff;
+  color: #ffffff;
+  font-size: 11.5px;
+  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.48);
+  transform: scale(1.06);
+}
+.mw-explore-card.active {
+  border-color: #0284c7;
+  background: rgba(240, 249, 255, 0.72);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.16);
+}
+
+/* Compact horizontal scrollable sticky day strip for trips > 6 days */
+.mw-day-grid.mw-day-grid-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 5px;
+}
+.mw-day-grid.mw-day-grid-scroll::-webkit-scrollbar {
+  display: none;
+}
+.mw-day-grid.mw-day-grid-scroll .mw-day-pill {
+  flex: 0 0 auto;
+  min-width: 60px;
+}
+
+/* Overlay Collision Avoidance: move AI FAB smoothly clear when place detail card is open */
+@media (min-width: 769px) {
+  body:has(.map-place-card) .ai-fab {
+    right: 386px;
+    bottom: 18px;
+  }
+}
+
+/* Compact dock sizing on narrower laptops (769px - 1240px) */
+@media (max-width: 1240px) and (min-width: 769px) {
+  .mw-panel {
+    width: 356px;
+  }
+  .mw-explore-drawer {
+    width: 312px;
+  }
+  .mw-city-wrap {
+    left: 382px;
+  }
+  .mw-city-wrap.explore-open {
+    left: 704px;
+  }
+  .mw-route-pill.explore-open {
+    left: calc(50% + 335px);
+  }
+}
+
+@media (max-width: 768px) {
+  .mw-city-wrap,
+  .mw-city-wrap.panel-closed,
+  .mw-city-wrap.explore-open {
+    top: 8px;
+    left: 8px;
+  }
+  .mw-city-pill {
+    height: 33px;
+    padding: 0 10px;
+    font-size: 12px;
+    max-width: 150px;
+  }
+  .mw-top-controls {
+    left: auto;
+    right: 8px;
+    top: 8px;
+  }
+}
+
+[data-theme="dark"] .mw-city-pill,
+[data-theme="dark"] .mw-city-popover {
+  background: rgba(22, 29, 36, 0.96);
+  border-color: var(--border-default);
+}
+[data-theme="dark"] .mw-city-action-btn:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.14);
+}
+[data-theme="dark"] .tb-explore-marker.active {
+  background: #38bdf8;
+  border-color: #0f172a;
+  color: #0f172a;
+}
+[data-theme="dark"] .mw-explore-card.active {
+  border-color: #38bdf8;
+  background: rgba(14, 116, 144, 0.24);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
+
+
 
 
 

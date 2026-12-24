@@ -15,6 +15,7 @@ import {
   ExternalLink,
   Footprints,
   GripVertical,
+  LocateFixed,
   MapPin,
   PanelLeftClose,
   PanelLeftOpen,
@@ -71,7 +72,7 @@ import {
   isSightStop,
 } from '../utils/stayTransit'
 import { CityAutocomplete } from './CityAutocomplete'
-import { MapSearchBox, type MapSearchJumpTarget } from './MapSearchBox'
+import { type MapSearchJumpTarget } from './MapSearchBox'
 import { MapView } from './MapView'
 
 interface MapWorkspaceProps {
@@ -162,6 +163,10 @@ export function MapWorkspace({
   const [expandedPlaceId, setExpandedPlaceId] = useState<string | null>(null)
   const [lastCatHint, setLastCatHint] = useState<PlaceCategory | 'all'>('all')
   const [exploreSort, setExploreSort] = useState<'smart' | 'popular' | 'rating' | 'distance' | 'default'>('smart')
+  const [activeExploreId, setActiveExploreId] = useState<string | null>(null)
+  const [cityMenuOpen, setCityMenuOpen] = useState(false)
+  const [cityDraft, setCityDraft] = useState('')
+  const [locating, setLocating] = useState(false)
 
   useEffect(() => {
     setSearchRegion(trip.region || '')
@@ -180,6 +185,14 @@ export function MapWorkspace({
     activeDay === 'all' || activeDay === 'draft'
       ? Array.from({ length: trip.days }, (_, i) => i)
       : [activeDay]
+
+  useEffect(() => {
+    if (!activeExploreId || !isExploreOpen) return
+    const el = document.querySelector(`[data-explore-id="${activeExploreId}"]`)
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [activeExploreId, isExploreOpen])
 
   const modeMeta = TRAVEL_MODE_META[travelMode]
   const ModeIcon = MODE_OPTIONS.find((m) => m.id === travelMode)?.icon || TrainFront
@@ -411,6 +424,49 @@ export function MapWorkspace({
     }
   }
 
+  function handleLocateCurrentCity() {
+    if (!navigator.geolocation) {
+      onNotify('当前浏览器不支持定位功能', 'warning')
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords
+        let label = '当前位置'
+        try {
+          const r = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=zh-CN`,
+          )
+          if (r.ok) {
+            const d = await r.json()
+            const addr = d?.address || {}
+            label = String(
+              addr.city || addr.town || addr.suburb || addr.county || addr.state || '当前位置',
+            )
+          }
+        } catch {
+          // keep fallback label
+        }
+        setLocating(false)
+        setCityMenuOpen(false)
+        setSearchRegion(label)
+        setFocusPoint({ lat, lng, label, zoom: 13 })
+        onNotify(`已定位至「${label}」`, 'success')
+      },
+      (err) => {
+        setLocating(false)
+        onNotify(
+          err.code === 1
+            ? '未获得定位权限，请在浏览器设置中允许定位'
+            : '定位失败，请手动输入城市名称',
+          'warning',
+        )
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+    )
+  }
+
   const renderExploreBody = () => (
     <div className="mw-explore-content">
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -562,7 +618,7 @@ export function MapWorkspace({
       )}
 
       {explorePlaces.length === 0 ? (
-        <div className="empty-state" style={{ padding: '26px 12px' }}>
+        <div className="empty-state" style={{ padding: '24px 12px' }}>
           <Compass size={24} style={{ color: 'var(--accent-terracotta)' }} />
           <div style={{ fontSize: 13.5, fontWeight: 500 }}>
             {searchRegion.trim() ? `探索「${searchRegion.trim()}」` : '探索全球好去处'}
@@ -570,26 +626,42 @@ export function MapWorkspace({
           <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
             结果会同步标在地图上，直接把候选卡片拖到左侧某天或想去清单即可。
           </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={exploreLoading}
+            style={{ marginTop: 8, height: 30, fontSize: 12 }}
+            onClick={() => {
+              const targetLat = focusPoint?.lat ?? tripCenter.lat
+              const targetLng = focusPoint?.lng ?? tripCenter.lng
+              void handleExploreAtCoordinate(targetLat, targetLng)
+            }}
+          >
+            <Compass size={13} /> 探索当前区域热门
+          </button>
         </div>
       ) : (
         <div className="mw-stop-list">
           {sortedExplorePlaces.map((place, idx) => {
             const isExpanded = expandedPlaceId === place.id
+            const isActive = activeExploreId === place.id
             const reviewCount = place.reviews?.length || 0
             const hasDetails = Boolean(place.editorialSummary || reviewCount > 0 || place.googleMapsUri)
             return (
               <article
                 key={place.id}
-                className="mw-stop-card mw-explore-card"
+                data-explore-id={place.id}
+                className={`mw-stop-card mw-explore-card ${isActive ? 'active' : ''}`}
                 draggable
                 onDragStart={(e) => {
                   e.dataTransfer.setData('application/x-tb-place', JSON.stringify(place))
                   e.dataTransfer.effectAllowed = 'copy'
                 }}
-                onClick={() =>
+                onClick={() => {
+                  setActiveExploreId(place.id)
                   setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title, zoom: 15 })
-                }
-                title="拖到左侧某天或想去清单添加，点击定位到地图"
+                }}
+                title="拖到左侧某天或想去清单添加，点击定位并高亮地图标号"
               >
                 <GripVertical size={13} className="mw-explore-grip" />
                 <div className="mw-explore-badge" aria-hidden="true">
@@ -723,6 +795,11 @@ export function MapWorkspace({
           onToggleStopDone={onToggleDone}
           onEditStop={onEditStop}
           onPickCoordinate={(place) => onQuickAddPlace(place, -1)}
+          selectedExploreId={activeExploreId}
+          onSelectExplorePlace={(id) => {
+            setActiveExploreId(id)
+            setPanelCollapsed(false)
+          }}
           onExploreAt={(lat, lng) => {
             void handleExploreAtCoordinate(lat, lng)
           }}
@@ -736,20 +813,8 @@ export function MapWorkspace({
         />
       </div>
 
-      {/* Top-right floating map controls (mode + engine) */}
+      {/* Top-right floating map controls (clean engine toggle only; transport mode lives inside route popover) */}
       <div className="mw-top-controls">
-        <div className="map-seg-pill">
-          {MODE_OPTIONS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              className={`map-seg-btn ${travelMode === id ? 'active' : ''}`}
-              onClick={() => onChangeTravelMode(id)}
-            >
-              <Icon size={13} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
         <div className="map-seg-pill">
           <button
             className={`map-seg-btn ${mapEngine === 'google' ? 'active' : ''}`}
@@ -766,25 +831,94 @@ export function MapWorkspace({
         </div>
       </div>
 
-      {/* Floating map search box (jumps viewport to region or place without auto-adding) */}
+      {/* Compact City Switcher pill + popover with GPS auto-locate */}
       <div
-        className={`mw-search-wrap ${panelCollapsed ? 'panel-closed' : ''} ${
+        className={`mw-city-wrap ${panelCollapsed ? 'panel-closed' : ''} ${
           isExploreOpen && !panelCollapsed ? 'explore-open' : ''
         }`}
       >
-        <MapSearchBox
-          centerLat={tripCenter.lat}
-          centerLng={tripCenter.lng}
-          placeholder={
-            lang === 'en'
-              ? 'Search area or place, tap map to add…'
-              : lang === 'ja'
-                ? 'エリアや場所を検索、地図をタップして追加…'
-                : '搜索区域或地点，点击地图任意位置添加…'
-          }
-          onJumpToPlace={(target) => setFocusPoint({ ...target })}
-          onPickPlace={(place) => onQuickAddPlace(place, -1)}
-        />
+        <button
+          type="button"
+          className={`mw-city-pill ${cityMenuOpen ? 'active' : ''}`}
+          onClick={() => setCityMenuOpen((v) => !v)}
+          title="切换城市或自动定位"
+        >
+          <MapPin size={14} style={{ color: 'var(--accent-primary, var(--accent-terracotta))', flexShrink: 0 }} />
+          <span className="mw-city-pill-label">
+            {searchRegion.trim() || trip.region || '切换城市'}
+          </span>
+          <ChevronDown size={13} style={{ opacity: 0.7, flexShrink: 0 }} />
+        </button>
+
+        {cityMenuOpen && (
+          <div className="mw-city-popover" role="dialog" aria-label="切换城市">
+            <div className="mw-city-popover-head">
+              <span>切换地图城市</span>
+              <button
+                type="button"
+                className="map-context-close"
+                onClick={() => setCityMenuOpen(false)}
+                aria-label="关闭"
+              >
+                <X size={13} />
+              </button>
+            </div>
+            <CityAutocomplete
+              id="mw-city-switcher-input"
+              value={cityDraft}
+              onChange={setCityDraft}
+              onSelect={(m) => {
+                setCityDraft('')
+                setCityMenuOpen(false)
+                setSearchRegion(m.title)
+                setFocusPoint({
+                  lat: m.lat,
+                  lng: m.lng,
+                  label: m.title,
+                  bounds: m.bounds,
+                })
+                if (isExploreOpen) {
+                  void runLiveSearch(keyword, lastCatHint, m.title, {
+                    lat: m.lat,
+                    lng: m.lng,
+                    bounds: m.bounds,
+                  })
+                }
+              }}
+              placeholder="输入城市名称，如：东京、大阪、札幌…"
+              ariaLabel="切换城市"
+              inputStyle={{ height: 34, fontSize: 12.5 }}
+            />
+            <div className="mw-city-popover-actions">
+              <button
+                type="button"
+                className="mw-city-action-btn"
+                disabled={locating}
+                onClick={handleLocateCurrentCity}
+              >
+                <LocateFixed size={13.5} style={{ color: '#0284c7' }} />
+                <span>{locating ? '正在获取位置…' : '自动获取当前位置'}</span>
+              </button>
+              <button
+                type="button"
+                className="mw-city-action-btn"
+                onClick={() => {
+                  setCityMenuOpen(false)
+                  setSearchRegion(trip.region || '')
+                  setFocusPoint({
+                    lat: tripCenter.lat,
+                    lng: tripCenter.lng,
+                    label: trip.region || trip.title,
+                    zoom: 12,
+                  })
+                }}
+              >
+                <Compass size={13.5} style={{ color: 'var(--accent-terracotta)' }} />
+                <span>回到行程中心（{trip.region || trip.title}）</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Expand pill shown on desktop when left floating panel is collapsed */}
@@ -940,8 +1074,12 @@ export function MapWorkspace({
                   </button>
                 )
               })()}
-              {/* Wrapped Day Grid — ALL days visible at once (never clips Day 5-9!) */}
-              <div className="mw-day-grid" role="tablist" aria-label="选择日程">
+              {/* Wrapped Day Grid — sticky while scrolling; compact horizontal strip for trips > 6 days */}
+              <div
+                className={`mw-day-grid ${trip.days > 6 ? 'mw-day-grid-scroll' : ''}`}
+                role="tablist"
+                aria-label="选择日程"
+              >
                 <button
                   type="button"
                   className={`mw-day-pill ${activeDay === 'all' ? 'active' : ''}`}

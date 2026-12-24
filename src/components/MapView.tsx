@@ -72,6 +72,8 @@ interface MapViewProps {
   onEditStop?: (stop: TravelStop) => void
   onPickCoordinate?: (place: ExplorePlace) => void
   onExploreAt?: (lat: number, lng: number) => void
+  selectedExploreId?: string | null
+  onSelectExplorePlace?: (id: string) => void
   onCopyText?: (text: string) => void
   mapEngine?: MapEngine
   travelMode?: TravelMode
@@ -203,6 +205,8 @@ export function MapView({
   onEditStop,
   onPickCoordinate,
   onExploreAt,
+  selectedExploreId = null,
+  onSelectExplorePlace,
   onCopyText,
   mapEngine = 'google',
   travelMode = 'rail',
@@ -663,13 +667,18 @@ export function MapView({
 
     // Live Explore search result pins — distinct hollow dashed E# badges so they NEVER mix with solid itinerary pins
     previewPlaces.forEach((p, idx) => {
+      const isActive = Boolean(selectedExploreId && p.id === selectedExploreId)
+      const size = isActive ? 34 : 28
       const icon = L.divIcon({
         className: '',
-        html: `<div class="tb-explore-marker" title="${p.title.replace(/"/g, '&quot;')}"><span>E${idx + 1}</span></div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
+        html: `<div class="tb-explore-marker ${isActive ? 'active' : ''}" title="${p.title.replace(/"/g, '&quot;')}"><span>E${idx + 1}</span></div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
       })
-      const marker = L.marker([p.lat, p.lng], { icon, zIndexOffset: 240 }).addTo(group)
+      const marker = L.marker([p.lat, p.lng], {
+        icon,
+        zIndexOffset: isActive ? 500 : 240,
+      }).addTo(group)
       const ratingText = typeof p.rating === 'number' ? ` · ★ ${p.rating}` : ''
       marker.bindTooltip(`探索候选 E${idx + 1} · ${p.title}${ratingText}`, {
         direction: 'top',
@@ -678,6 +687,7 @@ export function MapView({
       marker.on('click', (e) => {
         L.DomEvent.stopPropagation(e)
         setContextMenu(null)
+        onSelectExplorePlace?.(p.id)
         setSelectedPoint({
           lat: p.lat,
           lng: p.lng,
@@ -799,7 +809,7 @@ export function MapView({
     } else {
       setCustomRoute(null)
     }
-  }, [previewPlaces, selectedPoint, streetViewTarget, originPt, destPt, travelMode, compact])
+  }, [previewPlaces, selectedExploreId, selectedPoint, streetViewTarget, originPt, destPt, travelMode, compact])
 
   // Draw itinerary markers + fetch real road-following routes per day
   useEffect(() => {
@@ -1449,6 +1459,19 @@ export function MapView({
             >
               设为终点
             </button>
+            {onExploreAt && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ height: 32, fontSize: 12, padding: '0 10px' }}
+                onClick={() => {
+                  onExploreAt(selectedPoint.lat, selectedPoint.lng)
+                  setSelectedPoint(null)
+                }}
+              >
+                <Compass size={12.5} style={{ color: '#0284c7' }} /> 探索周边
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
