@@ -237,6 +237,18 @@ export function MapView({
   } | null>(null)
   const routeDetailReqRef = useRef(0)
 
+  useEffect(() => {
+    if (!contextMenu && !routePopover) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu(null)
+        setRoutePopover(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [contextMenu, routePopover])
+
   const loadPopoverDetails = (waypoints: TravelStop[], mode: TravelMode, reqTitle: string) => {
     const rid = ++routeDetailReqRef.current
     setRoutePopover((prev) =>
@@ -568,8 +580,8 @@ export function MapView({
         e.originalEvent.preventDefault()
         const rect = wrapperRef.current?.getBoundingClientRect()
         if (!rect) return
-        const x = Math.min(Math.max(12, e.originalEvent.clientX - rect.left), rect.width - 208)
-        const y = Math.min(Math.max(12, e.originalEvent.clientY - rect.top), rect.height - 230)
+        const x = Math.min(Math.max(12, e.originalEvent.clientX - rect.left), rect.width - 216)
+        const y = Math.min(Math.max(12, e.originalEvent.clientY - rect.top), rect.height - 290)
         setContextMenu({ x, y, lat: e.latlng.lat, lng: e.latlng.lng })
       })
     }
@@ -1521,59 +1533,79 @@ export function MapView({
         </div>
       )}
 
-      {/* Right-click editorial context menu */}
+      {/* Right-click theme-aware context menu */}
       {!compact && contextMenu && (
         <div
-          style={{
-            position: 'absolute',
-            left: contextMenu.x,
-            top: contextMenu.y,
-            width: 196,
-            zIndex: 600,
-            padding: 6,
-            borderRadius: 'var(--radius-md)',
-            background: 'rgba(255, 253, 249, 0.98)',
-            backdropFilter: 'blur(14px)',
-            border: '1px solid var(--border-default)',
-            boxShadow: 'var(--shadow-lg)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2,
-          }}
+          className="map-context-menu"
+          role="menu"
+          aria-label="地图操作菜单"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
         >
-          <div style={{ padding: '4px 8px 6px', fontSize: 10.5, color: 'var(--ink-muted)', borderBottom: '1px solid var(--border-subtle)' }} className="tabular-nums">
-            {contextMenu.lat.toFixed(4)}, {contextMenu.lng.toFixed(4)}
+          <div className="map-context-coords tabular-nums">
+            <span>
+              {contextMenu.lat.toFixed(4)}, {contextMenu.lng.toFixed(4)}
+            </span>
+            <button
+              type="button"
+              className="map-context-close"
+              onClick={() => setContextMenu(null)}
+              aria-label="关闭菜单"
+            >
+              <X size={12} />
+            </button>
           </div>
           <button
-            className="user-menu-action"
-            style={{ padding: '7px 8px', fontSize: 12.5 }}
+            type="button"
+            role="menuitem"
+            className="map-context-item"
             onClick={() => handleAddPoint(contextMenu.lat, contextMenu.lng)}
           >
-            <MapPinPlus size={14} style={{ color: 'var(--accent-terracotta)' }} /> 在此处添加地点
+            <MapPinPlus size={14} style={{ color: 'var(--accent-primary, var(--accent-terracotta))' }} />
+            <span>在此处添加地点</span>
           </button>
           <button
-            className="user-menu-action"
-            style={{ padding: '7px 8px', fontSize: 12.5 }}
+            type="button"
+            role="menuitem"
+            className="map-context-item"
+            onClick={() => {
+              openStreetView(contextMenu.lat, contextMenu.lng, '地图选点')
+              setContextMenu(null)
+            }}
+          >
+            <Eye size={14} style={{ color: '#0284c7' }} />
+            <span>查看此处街景</span>
+          </button>
+          <div className="map-context-divider" />
+          <button
+            type="button"
+            role="menuitem"
+            className="map-context-item"
             onClick={() => {
               setOriginPt({ lat: contextMenu.lat, lng: contextMenu.lng, label: '起点' })
               setContextMenu(null)
             }}
           >
-            <Flag size={14} style={{ color: 'var(--accent-pine)' }} /> 设为路线起点
+            <Flag size={14} style={{ color: '#10b981' }} />
+            <span>设为路线起点</span>
           </button>
           <button
-            className="user-menu-action"
-            style={{ padding: '7px 8px', fontSize: 12.5 }}
+            type="button"
+            role="menuitem"
+            className="map-context-item"
             onClick={() => {
               setDestPt({ lat: contextMenu.lat, lng: contextMenu.lng, label: '终点' })
               setContextMenu(null)
             }}
           >
-            <Navigation size={14} style={{ color: 'var(--accent-terracotta)' }} /> 设为路线终点
+            <Navigation size={14} style={{ color: 'var(--accent-terracotta)' }} />
+            <span>设为路线终点</span>
           </button>
+          <div className="map-context-divider" />
           <button
-            className="user-menu-action"
-            style={{ padding: '7px 8px', fontSize: 12.5 }}
+            type="button"
+            role="menuitem"
+            className="map-context-item"
             onClick={() => {
               const txt = `${contextMenu.lat.toFixed(6)}, ${contextMenu.lng.toFixed(6)}`
               navigator.clipboard?.writeText(txt).catch(() => {})
@@ -1581,21 +1613,38 @@ export function MapView({
               setContextMenu(null)
             }}
           >
-            <Copy size={14} /> 复制经纬度坐标
+            <Copy size={14} />
+            <span>复制经纬度坐标</span>
           </button>
+          <a
+            role="menuitem"
+            className="map-context-item"
+            href={`https://www.google.com/maps/search/?api=1&query=${contextMenu.lat},${contextMenu.lng}`}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => setContextMenu(null)}
+          >
+            <ExternalLink size={14} />
+            <span>在 Google Maps 打开</span>
+          </a>
           {(originPt || destPt) && (
-            <button
-              className="user-menu-action"
-              style={{ padding: '7px 8px', fontSize: 12.5, color: '#a32e22' }}
-              onClick={() => {
-                setOriginPt(null)
-                setDestPt(null)
-                setCustomRoute(null)
-                setContextMenu(null)
-              }}
-            >
-              <Trash2 size={14} /> 清除起终点路线
-            </button>
+            <>
+              <div className="map-context-divider" />
+              <button
+                type="button"
+                role="menuitem"
+                className="map-context-item danger"
+                onClick={() => {
+                  setOriginPt(null)
+                  setDestPt(null)
+                  setCustomRoute(null)
+                  setContextMenu(null)
+                }}
+              >
+                <Trash2 size={14} />
+                <span>清除起终点路线</span>
+              </button>
+            </>
           )}
         </div>
       )}
