@@ -4118,6 +4118,92 @@ img {
   background: rgba(15, 20, 25, 0.85);
 }
 
+/* ----------------------------------------------------------------
+   Real-time Flight Status Card & Delay / Abnormal Alerts
+   ---------------------------------------------------------------- */
+.flight-card {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: rgba(37, 99, 235, 0.05);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.flight-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.flight-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  border: 1px solid transparent;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.flight-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent-terracotta);
+  text-decoration: none;
+  font-weight: 500;
+}
+.flight-link:hover {
+  text-decoration: underline;
+}
+.flight-alert-banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  background: rgba(217, 119, 6, 0.14);
+  border: 1px solid rgba(217, 119, 6, 0.42);
+  color: #b45309;
+}
+.flight-alert-banner.danger {
+  background: rgba(220, 38, 38, 0.14);
+  border-color: rgba(220, 38, 38, 0.42);
+  color: #b91c1c;
+}
+.transit-ticket-row.flight-abnormal {
+  background: rgba(217, 119, 6, 0.08);
+  border-color: rgba(217, 119, 6, 0.45);
+}
+
+[data-theme="dark"] .flight-card {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: rgba(96, 165, 250, 0.28);
+}
+[data-theme="dark"] .flight-alert-banner {
+  background: rgba(217, 119, 6, 0.2);
+  border-color: rgba(245, 158, 11, 0.46);
+  color: #fcd34d;
+}
+[data-theme="dark"] .flight-alert-banner.danger {
+  background: rgba(220, 38, 38, 0.22);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: #fca5a5;
+}
+[data-theme="dark"] .transit-ticket-row.flight-abnormal {
+  background: rgba(217, 119, 6, 0.14);
+}
+
+
 
 
 

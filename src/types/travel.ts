@@ -28,6 +28,36 @@ export type PlaceCategory =
 
 export type StopStatus = 'draft' | 'planned' | 'active' | 'done' | 'skipped'
 
+export type FlightAlertStatus =
+  | 'scheduled'
+  | 'active'
+  | 'landed'
+  | 'delayed'
+  | 'cancelled'
+  | 'diverted'
+  | 'unknown'
+
+export interface FlightInfo {
+  flightNumber: string
+  airline?: string
+  depAirport?: string
+  depIata?: string
+  depTerminal?: string
+  depGate?: string
+  arrAirport?: string
+  arrIata?: string
+  arrTerminal?: string
+  arrGate?: string
+  scheduledDep?: string
+  estimatedDep?: string
+  scheduledArr?: string
+  estimatedArr?: string
+  status: FlightAlertStatus
+  delayMinutes?: number
+  lastCheckedAt?: string
+  source?: 'aviationstack' | 'airlabs' | 'manual'
+}
+
 export interface TravelStop {
   id: string
   dayIndex: number // 0-based index relative to trip.startDate; -1 means Draft / 待排期
@@ -47,6 +77,8 @@ export interface TravelStop {
   endTime?: string
   /** Optional transport subtype for transit stops */
   transitType?: 'flight' | 'train' | 'bus' | 'ferry' | 'drive' | 'walk' | 'bike'
+  /** Optional real-time flight info & delay/abnormal alert state */
+  flight?: FlightInfo
   /** Optional collaborator names assigned to this stop */
   assignees?: string[]
   cost?: number

@@ -75,6 +75,8 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+          AVIATIONSTACK_API_KEY: ${{ secrets.AVIATIONSTACK_API_KEY }}
+          AIRLABS_API_KEY: ${{ secrets.AIRLABS_API_KEY }}
         run: |
           jq -n '{
             GH_CLIENT_ID: env.GH_CLIENT_ID,
@@ -82,7 +84,9 @@ jobs:
             GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
             GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
             SESSION_SECRET: env.SESSION_SECRET,
-            DATA_ENCRYPTION_KEY: env.DATA_ENCRYPTION_KEY
+            DATA_ENCRYPTION_KEY: env.DATA_ENCRYPTION_KEY,
+            AVIATIONSTACK_API_KEY: env.AVIATIONSTACK_API_KEY,
+            AIRLABS_API_KEY: env.AIRLABS_API_KEY
           } | with_entries(select(.value != null and .value != ""))' | npx --yes wrangler@4 secret bulk
 
       - name: Skip notice

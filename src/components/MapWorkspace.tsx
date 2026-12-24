@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  AlertTriangle,
   BedDouble,
   Bike,
   Bus,
@@ -48,6 +49,7 @@ import {
   STATUS_META,
 } from '../utils/format'
 import { loadGoogleMapsApiKey, searchGooglePlacesLive } from '../utils/googleMapsApi'
+import { getFlightAlertMeta, isFlightAbnormal } from '../utils/flightStatus'
 import type { AppLang } from '../utils/i18n'
 import {
   buildGoogleMapsDirectionsUrl,
@@ -502,6 +504,42 @@ export function MapWorkspace({
         <div className="mw-panel-body">
           {panelMode === 'itinerary' ? (
             <>
+              {(() => {
+                const abnormalFlights = scheduledStops.filter((s) =>
+                  isFlightAbnormal(s.flight),
+                )
+                if (abnormalFlights.length === 0) return null
+                const first = abnormalFlights[0]
+                const meta = getFlightAlertMeta(first.flight)
+                const hasDanger = abnormalFlights.some(
+                  (s) => getFlightAlertMeta(s.flight).severity === 'danger',
+                )
+                return (
+                  <button
+                    type="button"
+                    className={`flight-alert-banner ${hasDanger ? 'danger' : ''}`}
+                    onClick={() => {
+                      if (typeof first.dayIndex === 'number') {
+                        onChangeDay(first.dayIndex)
+                      }
+                      onSelectStop(first.id)
+                      onEditStop(first)
+                    }}
+                    title="点击查看并更新航班动态"
+                  >
+                    <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                    <span style={{ flex: 1, textAlign: 'left' }}>
+                      {first.flight?.flightNumber || first.title}：{meta.label}
+                      {abnormalFlights.length > 1
+                        ? `（共 ${abnormalFlights.length} 班异常）`
+                        : ''}
+                    </span>
+                    <span style={{ fontSize: 11, opacity: 0.85, flexShrink: 0 }}>
+                      查看 →
+                    </span>
+                  </button>
+                )
+              })()}
               {/* Wrapped Day Grid — ALL days visible at once (never clips Day 5-9!) */}
               <div className="mw-day-grid" role="tablist" aria-label="选择日程">
                 <button
@@ -801,22 +839,46 @@ export function MapWorkspace({
                               : tr.endTime
                                 ? `${tr.startTime}–${tr.endTime}`
                                 : tr.startTime
+                            const fMeta = tr.flight ? getFlightAlertMeta(tr.flight) : null
+                            const abnormal = isFlightAbnormal(tr.flight)
                             return (
                               <div
                                 key={`${tr.id}-${d}`}
-                                className={`transit-ticket-row ${selectedStopId === tr.id ? 'selected' : ''}`}
-                                style={{ borderLeftColor: tm.color }}
+                                className={`transit-ticket-row ${selectedStopId === tr.id ? 'selected' : ''} ${
+                                  abnormal ? 'flight-abnormal' : ''
+                                }`}
+                                style={{
+                                  borderLeftColor: abnormal ? fMeta?.color || '#d97706' : tm.color,
+                                }}
                                 onClick={() => onSelectStop(tr.id)}
                               >
                                 <span className="transit-ticket-emoji" aria-hidden="true">
                                   {tm.emoji}
                                 </span>
                                 <div className="transit-ticket-main">
-                                  <div className="transit-ticket-title">{tr.title}</div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                                    <span className="transit-ticket-title">{tr.title}</span>
+                                    {fMeta && (
+                                      <span
+                                        className="flight-status-pill"
+                                        style={{
+                                          background: fMeta.bg,
+                                          color: fMeta.color,
+                                          borderColor: fMeta.border,
+                                        }}
+                                      >
+                                        {abnormal && <AlertTriangle size={9.5} />}
+                                        {fMeta.label}
+                                      </span>
+                                    )}
+                                  </div>
                                   <div className="transit-ticket-meta tabular-nums">
-                                    <span>{tm.label}</span>
+                                    <span>{tr.flight?.flightNumber || tm.label}</span>
                                     <span>·</span>
                                     <span>{spanLabel}</span>
+                                    {tr.flight?.depTerminal ? (
+                                      <span>· {tr.flight.depTerminal}</span>
+                                    ) : null}
                                     {isCrossDay && tr.endTime ? <span>· 抵 {tr.endTime}</span> : null}
                                   </div>
                                 </div>
@@ -827,7 +889,7 @@ export function MapWorkspace({
                                     e.stopPropagation()
                                     onEditStop(tr)
                                   }}
-                                  title="编辑交通"
+                                  title="查看 / 查询实时航班"
                                 >
                                   <Pencil size={11.5} />
                                 </button>

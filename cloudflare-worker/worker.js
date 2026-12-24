@@ -518,6 +518,158 @@ export default {
       }
     }
 
+    // ─── Real-time Flight Status Proxy (GET /api/flight/status) ─────
+    if (url.pathname === '/api/flight/status' && request.method === 'GET') {
+      if (!currentUser) {
+        return jsonResponse({ error: '请先登录' }, allowedOrigin, 401)
+      }
+      const rawCode = (url.searchParams.get('code') || '').trim().toUpperCase().replace(/\s+/g, '')
+      const dateParam = (url.searchParams.get('date') || '').trim()
+      if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(rawCode)) {
+        return jsonResponse({ error: '请输入有效航班号（例如 NH968、MU575）' }, allowedOrigin, 400)
+      }
+
+      const trackers = {
+        flightradar24: `https://www.flightradar24.com/data/flights/${rawCode.toLowerCase()}`,
+        flightaware: `https://www.flightaware.com/live/flight/${rawCode}`,
+        google: `https://www.google.com/search?q=${encodeURIComponent(`${rawCode} flight status`)}`,
+      }
+
+      const avKey = env.AVIATIONSTACK_API_KEY || ''
+      const alKey = env.AIRLABS_API_KEY || ''
+
+      if (!avKey && !alKey) {
+        return jsonResponse(
+          {
+            configured: false,
+            flightNumber: rawCode,
+            message: '云端暂未配置航班 API Key（可在 GitHub Secrets 添加 AVIATIONSTACK_API_KEY 或 AIRLABS_API_KEY）',
+            trackers,
+          },
+          allowedOrigin,
+        )
+      }
+
+      try {
+        if (avKey) {
+          const params = new URLSearchParams({ access_key: avKey, flight_iata: rawCode, limit: '3' })
+          if (/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) params.set('flight_date', dateParam)
+          const r = await fetch(`http://api.aviationstack.com/v1/flights?${params.toString()}`)
+          const data = await r.json()
+          const f = data?.data?.[0]
+          if (f) {
+            const depDelay = Number(f.departure?.delay || 0)
+            const arrDelay = Number(f.arrival?.delay || 0)
+            const maxDelay = Math.max(depDelay, arrDelay, 0)
+            let status = String(f.flight_status || 'unknown').toLowerCase()
+            if (status === 'incident' || status === 'cancelled') status = 'cancelled'
+            else if (status === 'diverted') status = 'diverted'
+            else if (maxDelay >= 15 && status !== 'landed') status = 'delayed'
+            else if (!['scheduled', 'active', 'landed', 'cancelled', 'diverted', 'delayed'].includes(status)) {
+              status = 'unknown'
+            }
+            return jsonResponse(
+              {
+                configured: true,
+                found: true,
+                trackers,
+                flight: {
+                  flightNumber: f.flight?.iata || rawCode,
+                  airline: f.airline?.name || undefined,
+                  depAirport: f.departure?.airport || undefined,
+                  depIata: f.departure?.iata || undefined,
+                  depTerminal: f.departure?.terminal || undefined,
+                  depGate: f.departure?.gate || undefined,
+                  arrAirport: f.arrival?.airport || undefined,
+                  arrIata: f.arrival?.iata || undefined,
+                  arrTerminal: f.arrival?.terminal || undefined,
+                  arrGate: f.arrival?.gate || undefined,
+                  scheduledDep: f.departure?.scheduled || undefined,
+                  estimatedDep: f.departure?.estimated || f.departure?.actual || undefined,
+                  scheduledArr: f.arrival?.scheduled || undefined,
+                  estimatedArr: f.arrival?.estimated || f.arrival?.actual || undefined,
+                  status,
+                  delayMinutes: maxDelay > 0 ? maxDelay : undefined,
+                  lastCheckedAt: new Date().toISOString(),
+                  source: 'aviationstack',
+                },
+              },
+              allowedOrigin,
+            )
+          }
+        }
+
+        if (alKey) {
+          const params = new URLSearchParams({ api_key: alKey, flight_iata: rawCode })
+          const r = await fetch(`https://airlabs.co/api/v9/flight?${params.toString()}`)
+          const data = await r.json()
+          const f = data?.response
+          if (f && (f.flight_iata || f.dep_iata)) {
+            const delay = Math.max(Number(f.dep_delayed || 0), Number(f.arr_delayed || 0), Number(f.delayed || 0), 0)
+            let status = String(f.status || 'unknown').toLowerCase()
+            if (status === 'en-route') status = 'active'
+            if (status === 'cancelled') status = 'cancelled'
+            else if (status === 'diverted') status = 'diverted'
+            else if (delay >= 15 && status !== 'landed') status = 'delayed'
+            else if (!['scheduled', 'active', 'landed', 'cancelled', 'diverted', 'delayed'].includes(status)) {
+              status = 'unknown'
+            }
+            return jsonResponse(
+              {
+                configured: true,
+                found: true,
+                trackers,
+                flight: {
+                  flightNumber: f.flight_iata || rawCode,
+                  airline: f.airline_name || f.airline_iata || undefined,
+                  depAirport: f.dep_name || undefined,
+                  depIata: f.dep_iata || undefined,
+                  depTerminal: f.dep_terminal || undefined,
+                  depGate: f.dep_gate || undefined,
+                  arrAirport: f.arr_name || undefined,
+                  arrIata: f.arr_iata || undefined,
+                  arrTerminal: f.arr_terminal || undefined,
+                  arrGate: f.arr_gate || undefined,
+                  scheduledDep: f.dep_time || undefined,
+                  estimatedDep: f.dep_estimated || f.dep_actual || undefined,
+                  scheduledArr: f.arr_time || undefined,
+                  estimatedArr: f.arr_estimated || f.arr_actual || undefined,
+                  status,
+                  delayMinutes: delay > 0 ? delay : undefined,
+                  lastCheckedAt: new Date().toISOString(),
+                  source: 'airlabs',
+                },
+              },
+              allowedOrigin,
+            )
+          }
+        }
+
+        return jsonResponse(
+          {
+            configured: true,
+            found: false,
+            flightNumber: rawCode,
+            message: '暂未查到该航班实时记录（可能尚未进入当日执飞窗口，或航班号有误）',
+            trackers,
+          },
+          allowedOrigin,
+        )
+      } catch (err) {
+        return jsonResponse(
+          {
+            configured: true,
+            found: false,
+            flightNumber: rawCode,
+            error: `查询航班服务失败：${err?.message || '网络异常'}`,
+            trackers,
+          },
+          allowedOrigin,
+          502,
+        )
+      }
+    }
+
     // ─── GitHub Copilot OAuth Device Flow (OpenCode-aligned) ────────
     if (url.pathname === '/api/ai/copilot/device/start' && request.method === 'POST') {
       if (!currentUser) {

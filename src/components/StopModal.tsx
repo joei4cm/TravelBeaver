@@ -1,7 +1,22 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink, Trash2, X } from 'lucide-react'
-import type { PlaceCategory, StopStatus, TravelStop, Trip } from '../types/travel'
+import { AlertTriangle, ExternalLink, Loader2, RefreshCw, Trash2, X } from 'lucide-react'
+import type {
+  FlightAlertStatus,
+  FlightInfo,
+  PlaceCategory,
+  StopStatus,
+  TravelStop,
+  Trip,
+} from '../types/travel'
 import { addDays, CATEGORY_META, STATUS_META } from '../utils/format'
+import {
+  buildFlightTrackerUrls,
+  extractFlightCode,
+  fetchLiveFlightStatus,
+  FLIGHT_STATUS_OPTIONS,
+  formatFlightTimeHHMM,
+  getFlightAlertMeta,
+} from '../utils/flightStatus'
 import { TRANSIT_TYPE_META, type TransitSubtype } from '../utils/stayTransit'
 
 interface StopModalProps {
@@ -29,6 +44,10 @@ export function StopModal({
   const [endDayIndex, setEndDayIndex] = useState<string>('')
   const [category, setCategory] = useState<PlaceCategory>('sight')
   const [transitType, setTransitType] = useState<TransitSubtype>('flight')
+  const [flightCode, setFlightCode] = useState('')
+  const [flightInfo, setFlightInfo] = useState<FlightInfo | null>(null)
+  const [flightLoading, setFlightLoading] = useState(false)
+  const [flightMsg, setFlightMsg] = useState<{ type: 'ok' | 'warn' | 'err'; text: string } | null>(null)
   const [status, setStatus] = useState<StopStatus>('planned')
   const [startTime, setStartTime] = useState('10:00')
   const [endTime, setEndTime] = useState('')
@@ -43,6 +62,8 @@ export function StopModal({
 
   useEffect(() => {
     if (!open) return
+    setFlightMsg(null)
+    setFlightLoading(false)
     if (editingStop) {
       setTitle(editingStop.title)
       setSubtitle(editingStop.subtitle || '')
@@ -52,6 +73,8 @@ export function StopModal({
       )
       setCategory(editingStop.category)
       setTransitType(editingStop.transitType || 'flight')
+      setFlightInfo(editingStop.flight || null)
+      setFlightCode(editingStop.flight?.flightNumber || extractFlightCode(editingStop.title))
       setStatus(editingStop.status)
       setStartTime(editingStop.startTime)
       setEndTime(editingStop.endTime || '')
@@ -71,6 +94,8 @@ export function StopModal({
       setEndDayIndex('')
       setCategory('sight')
       setTransitType('flight')
+      setFlightInfo(null)
+      setFlightCode('')
       setStatus(defaultDayIndex < 0 ? 'draft' : 'planned')
       setStartTime('10:00')
       setEndTime('')
@@ -105,6 +130,50 @@ export function StopModal({
     }
   }
 
+  async function handleLookupFlight() {
+    const code = (flightCode || extractFlightCode(title)).trim().toUpperCase().replace(/\s+/g, '')
+    if (!code) {
+      setFlightMsg({ type: 'warn', text: '请先输入航班号（例如 NH968、MU575）' })
+      return
+    }
+    setFlightCode(code)
+    setFlightLoading(true)
+    setFlightMsg(null)
+    try {
+      const dateStr = dayIndex >= 0 ? addDays(trip.startDate, dayIndex) : undefined
+      const res = await fetchLiveFlightStatus(code, dateStr)
+      if (res.flight) {
+        setFlightInfo(res.flight)
+        const depHH = formatFlightTimeHHMM(res.flight.estimatedDep || res.flight.scheduledDep)
+        const arrHH = formatFlightTimeHHMM(res.flight.estimatedArr || res.flight.scheduledArr)
+        if (depHH) setStartTime(depHH)
+        if (arrHH) setEndTime(arrHH)
+        const meta = getFlightAlertMeta(res.flight)
+        setFlightMsg({
+          type: meta.severity === 'danger' ? 'err' : meta.severity === 'warn' ? 'warn' : 'ok',
+          text: `已获取实时航班状态：${meta.label}`,
+        })
+      } else {
+        setFlightInfo((prev) => ({
+          ...(prev || { status: 'scheduled' }),
+          flightNumber: code,
+          source: prev?.source || 'manual',
+        }))
+        setFlightMsg({
+          type: res.configured ? 'warn' : 'warn',
+          text: res.error || res.message || '暂未查到实时航班动态，可使用下方链接查看',
+        })
+      }
+    } catch (err) {
+      setFlightMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : '查询航班失败',
+      })
+    } finally {
+      setFlightLoading(false)
+    }
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!title.trim()) return
@@ -115,6 +184,15 @@ export function StopModal({
       .split(/[,，、\s]+/)
       .map((s) => s.trim())
       .filter(Boolean)
+
+    const cleanCode = flightCode.trim().toUpperCase().replace(/\s+/g, '')
+    const finalFlight: FlightInfo | undefined =
+      isTransitForm && transitType === 'flight' && (flightInfo || cleanCode)
+        ? {
+            ...(flightInfo || { status: 'scheduled', source: 'manual' }),
+            flightNumber: cleanCode || flightInfo?.flightNumber || extractFlightCode(title),
+          }
+        : undefined
 
     onSave({
       id: editingStop?.id || `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -128,6 +206,7 @@ export function StopModal({
       subtitle: subtitle.trim() || undefined,
       category,
       transitType: isTransitForm ? transitType : undefined,
+      flight: finalFlight,
       status: dayIndex < 0 ? 'draft' : status,
       startTime,
       endTime: endTime.trim() || undefined,
@@ -317,6 +396,152 @@ export function StopModal({
               </div>
             )}
           </div>
+
+          {isTransitForm && transitType === 'flight' && (() => {
+            const alertMeta = getFlightAlertMeta(flightInfo || undefined)
+            const codeForLinks = (flightCode || extractFlightCode(title)).trim()
+            const trackers = codeForLinks ? buildFlightTrackerUrls(codeForLinks) : null
+            return (
+              <div className="flight-card">
+                <div className="flight-card-head">
+                  <span style={{ fontWeight: 600, fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    ✈ 航班实时动态与预警
+                    {flightInfo && (
+                      <span
+                        className="flight-status-pill"
+                        style={{
+                          background: alertMeta.bg,
+                          color: alertMeta.color,
+                          borderColor: alertMeta.border,
+                        }}
+                      >
+                        {alertMeta.severity === 'warn' || alertMeta.severity === 'danger' ? (
+                          <AlertTriangle size={10.5} />
+                        ) : null}
+                        {alertMeta.label}
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    className="input"
+                    style={{ height: 34, fontSize: 12.5, flex: 1 }}
+                    value={flightCode}
+                    onChange={(e) => setFlightCode(e.target.value.toUpperCase())}
+                    placeholder="输入航班号，如 NH968 / MU575"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ height: 34, flexShrink: 0 }}
+                    disabled={flightLoading}
+                    onClick={handleLookupFlight}
+                  >
+                    {flightLoading ? <Loader2 size={13} className="ai-spin" /> : <RefreshCw size={13} />}
+                    查询实时
+                  </button>
+                </div>
+
+                {flightMsg && (
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color:
+                        flightMsg.type === 'err'
+                          ? 'var(--color-danger, #dc2626)'
+                          : flightMsg.type === 'warn'
+                            ? '#d97706'
+                            : 'var(--accent-pine)',
+                    }}
+                  >
+                    {flightMsg.text}
+                  </div>
+                )}
+
+                <div className="form-grid-3" style={{ gap: 8 }}>
+                  <div className="field">
+                    <label className="field-label" style={{ fontSize: 11 }}>状态</label>
+                    <select
+                      className="select"
+                      style={{ height: 32, fontSize: 12 }}
+                      value={flightInfo?.status || 'scheduled'}
+                      onChange={(e) =>
+                        setFlightInfo((prev) => ({
+                          ...(prev || { flightNumber: flightCode || extractFlightCode(title) }),
+                          status: e.target.value as FlightAlertStatus,
+                          source: prev?.source || 'manual',
+                        }))
+                      }
+                    >
+                      {FLIGHT_STATUS_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label className="field-label" style={{ fontSize: 11 }}>延误分钟</label>
+                    <input
+                      className="input tabular-nums"
+                      type="number"
+                      min={0}
+                      style={{ height: 32, fontSize: 12 }}
+                      value={flightInfo?.delayMinutes || 0}
+                      onChange={(e) =>
+                        setFlightInfo((prev) => ({
+                          ...(prev || {
+                            flightNumber: flightCode || extractFlightCode(title),
+                            status: 'scheduled',
+                          }),
+                          delayMinutes: Math.max(0, Number(e.target.value) || 0),
+                          status:
+                            Math.max(0, Number(e.target.value) || 0) >= 15 &&
+                            (!prev || prev.status === 'scheduled')
+                              ? 'delayed'
+                              : prev?.status || 'scheduled',
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" style={{ fontSize: 11 }}>航站楼 / 登机口</label>
+                    <input
+                      className="input"
+                      style={{ height: 32, fontSize: 12 }}
+                      value={flightInfo?.depTerminal || ''}
+                      onChange={(e) =>
+                        setFlightInfo((prev) => ({
+                          ...(prev || {
+                            flightNumber: flightCode || extractFlightCode(title),
+                            status: 'scheduled',
+                          }),
+                          depTerminal: e.target.value,
+                        }))
+                      }
+                      placeholder="如 T1 / G12"
+                    />
+                  </div>
+                </div>
+
+                {trackers && (
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 11 }}>
+                    <a href={trackers.flightradar24} target="_blank" rel="noreferrer" className="flight-link">
+                      Flightradar24 <ExternalLink size={10} />
+                    </a>
+                    <a href={trackers.flightaware} target="_blank" rel="noreferrer" className="flight-link">
+                      FlightAware <ExternalLink size={10} />
+                    </a>
+                    <a href={trackers.google} target="_blank" rel="noreferrer" className="flight-link">
+                      Google 航班动态 <ExternalLink size={10} />
+                    </a>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
 
           <div className="field">
             <label className="field-label">协作负责人（多人用逗号分隔，可选）</label>
