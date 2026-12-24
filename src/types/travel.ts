@@ -130,6 +130,13 @@ export type TravelMode = 'driving' | 'walking' | 'cycling' | 'rail' | 'bus'
 
 export type AudienceTag = 'all' | 'family' | 'couple' | 'solo' | 'senior' | 'photo' | 'foodie'
 
+export interface PlaceReview {
+  author: string
+  rating?: number
+  relativeTime?: string
+  text: string
+}
+
 export interface ExplorePlace {
   id: string
   title: string
@@ -141,6 +148,12 @@ export interface ExplorePlace {
   cuisine?: string
   openingHours?: string
   rating?: number
+  userRatingCount?: number
+  editorialSummary?: string
+  reviews?: PlaceReview[]
+  openNow?: boolean
+  priceLevel?: string
+  googleMapsUri?: string
   audiences: AudienceTag[]
   notes?: string
   source: 'osm_live' | 'curated'

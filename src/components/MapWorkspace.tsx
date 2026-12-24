@@ -155,6 +155,7 @@ export function MapWorkspace({
   const [explorePlaces, setExplorePlaces] = useState<ExplorePlace[]>([])
   const [exploreLoading, setExploreLoading] = useState(false)
   const [dataSourceLabel, setDataSourceLabel] = useState('')
+  const [expandedPlaceId, setExpandedPlaceId] = useState<string | null>(null)
 
   useEffect(() => {
     setSearchRegion(trip.region || '')
@@ -418,68 +419,132 @@ export function MapWorkspace({
         </div>
       ) : (
         <div className="mw-stop-list">
-          {explorePlaces.map((place, idx) => (
-            <article
-              key={place.id}
-              className="mw-stop-card mw-explore-card"
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData('application/x-tb-place', JSON.stringify(place))
-                e.dataTransfer.effectAllowed = 'copy'
-              }}
-              onClick={() =>
-                setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title, zoom: 15 })
-              }
-              title="拖到左侧某天或想去清单添加，点击定位到地图"
-            >
-              <GripVertical size={13} className="mw-explore-grip" />
-              <div
-                className="stop-marker-badge"
-                style={{
-                  background: CATEGORY_META[place.category].color,
-                  width: 21,
-                  height: 21,
-                  fontSize: 10.5,
-                  flexShrink: 0,
+          {explorePlaces.map((place, idx) => {
+            const isExpanded = expandedPlaceId === place.id
+            const reviewCount = place.reviews?.length || 0
+            const hasDetails = Boolean(place.editorialSummary || reviewCount > 0 || place.googleMapsUri)
+            return (
+              <article
+                key={place.id}
+                className="mw-stop-card mw-explore-card"
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('application/x-tb-place', JSON.stringify(place))
+                  e.dataTransfer.effectAllowed = 'copy'
                 }}
+                onClick={() =>
+                  setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title, zoom: 15 })
+                }
+                title="拖到左侧某天或想去清单添加，点击定位到地图"
               >
-                {idx + 1}
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
-                  <div className="mw-stop-title">{place.title}</div>
-                  <span className={`badge ${CATEGORY_META[place.category].bgClass}`} style={{ fontSize: 10, padding: '1px 6px', flexShrink: 0 }}>
-                    {CATEGORY_META[place.category].label}
-                  </span>
+                <GripVertical size={13} className="mw-explore-grip" />
+                <div className="mw-explore-badge" aria-hidden="true">
+                  E{idx + 1}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 2 }}>
-                  {place.rating && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#B87D3B', fontWeight: 600 }}>
-                      <Star size={11} fill="#B87D3B" /> {place.rating}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+                    <div className="mw-stop-title">{place.title}</div>
+                    <span className={`badge ${CATEGORY_META[place.category].bgClass}`} style={{ fontSize: 10, padding: '1px 6px', flexShrink: 0 }}>
+                      {CATEGORY_META[place.category].label}
                     </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+                    {place.rating && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#B87D3B', fontWeight: 600 }}>
+                        <Star size={11} fill="#B87D3B" /> {place.rating}
+                        {typeof place.userRatingCount === 'number' && (
+                          <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>
+                            ({place.userRatingCount.toLocaleString()})
+                          </span>
+                        )}
+                      </span>
+                    )}
+                    {typeof place.openNow === 'boolean' && (
+                      <span
+                        className={`mw-open-pill ${place.openNow ? 'open' : 'closed'}`}
+                      >
+                        {place.openNow ? '营业中' : '已打烊'}
+                      </span>
+                    )}
+                    {place.priceLevel && <span>{place.priceLevel}</span>}
+                    {place.distanceKm !== undefined && (
+                      <span className="tabular-nums">{place.distanceKm} km</span>
+                    )}
+                  </div>
+                  {place.editorialSummary && (
+                    <div className={`mw-explore-summary ${isExpanded ? 'expanded' : ''}`}>
+                      {place.editorialSummary}
+                    </div>
                   )}
-                  {place.distanceKm !== undefined && (
-                    <span className="tabular-nums">{place.distanceKm} km</span>
+                  {place.address && (
+                    <div className="mw-stop-notes">{place.address}</div>
+                  )}
+                  {hasDetails && (
+                    <div className="mw-explore-detail-bar" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="mw-explore-reviews-toggle"
+                        onClick={() => setExpandedPlaceId(isExpanded ? null : place.id)}
+                      >
+                        {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                        <span>
+                          {reviewCount > 0 ? `评价 (${reviewCount})` : '查看详情'}
+                        </span>
+                      </button>
+                      {place.googleMapsUri && (
+                        <a
+                          href={place.googleMapsUri}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mw-explore-map-link"
+                        >
+                          Google Maps <ExternalLink size={10} />
+                        </a>
+                      )}
+                    </div>
+                  )}
+                  {isExpanded && (
+                    <div className="mw-explore-reviews-box" onClick={(e) => e.stopPropagation()}>
+                      {reviewCount > 0 ? (
+                        place.reviews!.map((rv, rIdx) => (
+                          <div key={rIdx} className="mw-review-item">
+                            <div className="mw-review-head">
+                              <span className="mw-review-author">{rv.author}</span>
+                              <span className="mw-review-meta">
+                                {typeof rv.rating === 'number' && (
+                                  <span style={{ color: '#B87D3B', fontWeight: 600 }}>
+                                    ★ {rv.rating}
+                                  </span>
+                                )}
+                                {rv.relativeTime && <span>{rv.relativeTime}</span>}
+                              </span>
+                            </div>
+                            <p className="mw-review-text">{rv.text}</p>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="mw-review-empty">
+                          暂无公开文字评价，可点击上方 Google Maps 查看更多。
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
-                {place.address && (
-                  <div className="mw-stop-notes">{place.address}</div>
-                )}
-              </div>
-              <button
-                type="button"
-                className="icon-btn mw-explore-quick-add"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onQuickAddPlace(place, quickAddDay)
-                }}
-                title={quickAddDay < 0 ? '加入想去清单' : `快速加入 D${quickAddDay + 1}`}
-                aria-label={quickAddDay < 0 ? '加入想去清单' : `快速加入 D${quickAddDay + 1}`}
-              >
-                <Plus size={14} />
-              </button>
-            </article>
-          ))}
+                <button
+                  type="button"
+                  className="icon-btn mw-explore-quick-add"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onQuickAddPlace(place, quickAddDay)
+                  }}
+                  title={quickAddDay < 0 ? '加入想去清单' : `快速加入 D${quickAddDay + 1}`}
+                  aria-label={quickAddDay < 0 ? '加入想去清单' : `快速加入 D${quickAddDay + 1}`}
+                >
+                  <Plus size={14} />
+                </button>
+              </article>
+            )
+          })}
         </div>
       )}
     </div>
@@ -624,6 +689,12 @@ export function MapWorkspace({
           >
             导航 <ExternalLink size={11} />
           </a>
+        )}
+        {isExploreOpen && explorePlaces.length > 0 && (
+          <span className="tb-explore-legend">
+            <span className="tb-legend-dot solid" /> 日程
+            <span className="tb-legend-dot dashed">E</span> 候选
+          </span>
         )}
       </div>
 

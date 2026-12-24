@@ -640,21 +640,29 @@ export function MapView({
     if (!group || compact) return
     group.clearLayers()
 
-    // Live Explore search result pins — tapping opens the quick-add action card
+    // Live Explore search result pins — distinct hollow dashed E# badges so they NEVER mix with solid itinerary pins
     previewPlaces.forEach((p, idx) => {
-      const catColor = CATEGORY_META[p.category]?.color || '#0F6B66'
       const icon = L.divIcon({
         className: '',
-        html: `<div class="tb-marker" style="background:${catColor};width:26px;height:26px;font-size:11px;border:2px solid #FFFDF9;"><span>${idx + 1}</span></div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 25],
+        html: `<div class="tb-explore-marker" title="${p.title.replace(/"/g, '&quot;')}"><span>E${idx + 1}</span></div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
       })
-      const marker = L.marker([p.lat, p.lng], { icon }).addTo(group)
-      marker.bindTooltip(p.title, { direction: 'top', offset: [0, -24] })
+      const marker = L.marker([p.lat, p.lng], { icon, zIndexOffset: 240 }).addTo(group)
+      const ratingText = typeof p.rating === 'number' ? ` · ★ ${p.rating}` : ''
+      marker.bindTooltip(`探索候选 E${idx + 1} · ${p.title}${ratingText}`, {
+        direction: 'top',
+        offset: [0, -14],
+      })
       marker.on('click', (e) => {
         L.DomEvent.stopPropagation(e)
         setContextMenu(null)
-        setSelectedPoint({ lat: p.lat, lng: p.lng, label: p.title, address: p.address })
+        setSelectedPoint({
+          lat: p.lat,
+          lng: p.lng,
+          label: p.title,
+          address: p.editorialSummary || p.address,
+        })
       })
     })
 

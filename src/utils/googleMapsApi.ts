@@ -72,13 +72,29 @@ export async function searchGooglePlacesLive(
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': key,
         'X-Goog-FieldMask':
-          'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.types,places.editorialSummary,places.googleMapsUri',
+          'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.types,places.editorialSummary,places.googleMapsUri,places.currentOpeningHours.openNow,places.priceLevel,places.reviews',
       },
       body: JSON.stringify(bodyPayload),
     })
     if (!res.ok) return []
     const data = await res.json()
     const places = Array.isArray(data?.places) ? data.places : []
+    const formatPrice = (lvl?: string): string | undefined => {
+      switch (lvl) {
+        case 'PRICE_LEVEL_FREE':
+          return '免费'
+        case 'PRICE_LEVEL_INEXPENSIVE':
+          return '$'
+        case 'PRICE_LEVEL_MODERATE':
+          return '$$'
+        case 'PRICE_LEVEL_EXPENSIVE':
+          return '$$$'
+        case 'PRICE_LEVEL_VERY_EXPENSIVE':
+          return '$$$$'
+        default:
+          return undefined
+      }
+    }
     return places
       .filter((p: { location?: { latitude: number; longitude: number } }) => p.location)
       .map(
@@ -88,8 +104,19 @@ export async function searchGooglePlacesLive(
           formattedAddress?: string
           location: { latitude: number; longitude: number }
           rating?: number
+          userRatingCount?: number
           types?: string[]
           editorialSummary?: { text: string }
+          googleMapsUri?: string
+          currentOpeningHours?: { openNow?: boolean }
+          priceLevel?: string
+          reviews?: {
+            authorAttribution?: { displayName?: string }
+            rating?: number
+            relativePublishTimeDescription?: string
+            text?: { text?: string }
+            originalText?: { text?: string }
+          }[]
         }) => {
           const cat = mapGoogleTypesToCategory(p.types)
           const dist =
@@ -98,6 +125,17 @@ export async function searchGooglePlacesLive(
                   haversineKm(centerLat, centerLng, p.location.latitude, p.location.longitude) * 10,
                 ) / 10
               : undefined
+          const mappedReviews = Array.isArray(p.reviews)
+            ? p.reviews
+                .map((rv) => ({
+                  author: rv.authorAttribution?.displayName || 'Google 用户',
+                  rating: typeof rv.rating === 'number' ? rv.rating : undefined,
+                  relativeTime: rv.relativePublishTimeDescription || undefined,
+                  text: (rv.text?.text || rv.originalText?.text || '').trim(),
+                }))
+                .filter((rv) => rv.text.length > 0)
+                .slice(0, 5)
+            : undefined
           return {
             id: `gplace-${p.id}`,
             title: p.displayName?.text || 'Google 推荐地点',
@@ -107,6 +145,12 @@ export async function searchGooglePlacesLive(
             lng: p.location.longitude,
             address: p.formattedAddress,
             rating: p.rating,
+            userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined,
+            editorialSummary: p.editorialSummary?.text || undefined,
+            reviews: mappedReviews && mappedReviews.length > 0 ? mappedReviews : undefined,
+            openNow: typeof p.currentOpeningHours?.openNow === 'boolean' ? p.currentOpeningHours.openNow : undefined,
+            priceLevel: formatPrice(p.priceLevel),
+            googleMapsUri: p.googleMapsUri || undefined,
             audiences: guessAudiencesFromTypes(p.types, p.rating),
             notes: p.editorialSummary?.text || '来自 Google Maps Places API 实时检索。',
             source: 'osm_live' as const,
