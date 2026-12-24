@@ -156,6 +156,7 @@ export function MapWorkspace({
   const [exploreLoading, setExploreLoading] = useState(false)
   const [dataSourceLabel, setDataSourceLabel] = useState('')
   const [expandedPlaceId, setExpandedPlaceId] = useState<string | null>(null)
+  const [lastCatHint, setLastCatHint] = useState<PlaceCategory | 'all'>('all')
 
   useEffect(() => {
     setSearchRegion(trip.region || '')
@@ -206,16 +207,23 @@ export function MapWorkspace({
     })
   }
 
-  async function runLiveSearch(queryText: string, catHint: PlaceCategory | 'all' = 'all') {
+  async function runLiveSearch(
+    queryText: string,
+    catHint: PlaceCategory | 'all' = 'all',
+    regionOverride?: string,
+    regionGeoOverride?: { lat: number; lng: number; bounds?: [[number, number], [number, number]] } | null,
+  ) {
     const q = queryText.trim()
-    const region = searchRegion.trim()
+    const region = (regionOverride !== undefined ? regionOverride : searchRegion).trim()
     if (!q && !region) return
 
     setExploreLoading(true)
+    setLastCatHint(catHint)
     if (q) setKeyword(q)
 
-    let regionGeo: { lat: number; lng: number; bounds?: [[number, number], [number, number]] } | null = null
-    if (region) {
+    let regionGeo: { lat: number; lng: number; bounds?: [[number, number], [number, number]] } | null =
+      regionGeoOverride ?? null
+    if (!regionGeo && region) {
       if (region === trip.region && scheduledStops.length > 0) {
         regionGeo = { lat: tripCenter.lat, lng: tripCenter.lng }
       } else {
@@ -311,6 +319,11 @@ export function MapWorkspace({
               label: m.title,
               bounds: m.bounds,
             })
+            void runLiveSearch(keyword, lastCatHint, m.title, {
+              lat: m.lat,
+              lng: m.lng,
+              bounds: m.bounds,
+            })
           }}
           placeholder="地区范围（留空则全球搜）"
           ariaLabel="搜索地区"
@@ -321,7 +334,12 @@ export function MapWorkspace({
             type="button"
             className="btn btn-ghost btn-sm"
             style={{ height: 34, padding: '0 8px', fontSize: 11.5, flexShrink: 0 }}
-            onClick={() => setSearchRegion('')}
+            onClick={() => {
+              setSearchRegion('')
+              if (keyword.trim()) {
+                void runLiveSearch(keyword, lastCatHint, '', null)
+              }
+            }}
           >
             不限
           </button>
@@ -330,7 +348,13 @@ export function MapWorkspace({
             type="button"
             className="btn btn-ghost btn-sm"
             style={{ height: 34, padding: '0 8px', fontSize: 11.5, flexShrink: 0 }}
-            onClick={() => setSearchRegion(trip.region || '')}
+            onClick={() => {
+              const nextRegion = trip.region || ''
+              setSearchRegion(nextRegion)
+              if (nextRegion && (keyword.trim() || explorePlaces.length > 0)) {
+                void runLiveSearch(keyword, lastCatHint, nextRegion, null)
+              }
+            }}
           >
             当前
           </button>
