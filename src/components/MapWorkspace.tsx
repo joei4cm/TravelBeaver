@@ -23,6 +23,7 @@ import {
   Search,
   Star,
   TrainFront,
+  X,
 } from 'lucide-react'
 import type {
   ExplorePlace,
@@ -154,7 +155,6 @@ export function MapWorkspace({
   const [explorePlaces, setExplorePlaces] = useState<ExplorePlace[]>([])
   const [exploreLoading, setExploreLoading] = useState(false)
   const [dataSourceLabel, setDataSourceLabel] = useState('')
-  const [targetDay, setTargetDay] = useState(-1)
 
   useEffect(() => {
     setSearchRegion(trip.region || '')
@@ -167,6 +167,8 @@ export function MapWorkspace({
     [scheduledStops],
   )
   const currentDayForAdd = activeDay === 'all' || activeDay === 'draft' ? 0 : activeDay
+  const isExploreOpen = panelMode === 'explore'
+  const quickAddDay = typeof activeDay === 'number' ? activeDay : -1
   const displayedDays: number[] =
     activeDay === 'all' || activeDay === 'draft'
       ? Array.from({ length: trip.days }, (_, i) => i)
@@ -293,6 +295,196 @@ export function MapWorkspace({
     }
   }
 
+  const renderExploreBody = () => (
+    <div className="mw-explore-content">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <CityAutocomplete
+          id="mw-explore-region"
+          value={searchRegion}
+          onChange={setSearchRegion}
+          onSelect={(m) => {
+            setSearchRegion(m.title)
+            setFocusPoint({
+              lat: m.lat,
+              lng: m.lng,
+              label: m.title,
+              bounds: m.bounds,
+            })
+          }}
+          placeholder="地区范围（留空则全球搜）"
+          ariaLabel="搜索地区"
+          inputStyle={{ height: 34, fontSize: 12.5 }}
+        />
+        {searchRegion.trim() ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ height: 34, padding: '0 8px', fontSize: 11.5, flexShrink: 0 }}
+            onClick={() => setSearchRegion('')}
+          >
+            不限
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ height: 34, padding: '0 8px', fontSize: 11.5, flexShrink: 0 }}
+            onClick={() => setSearchRegion(trip.region || '')}
+          >
+            当前
+          </button>
+        )}
+      </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          runLiveSearch(keyword, 'all')
+        }}
+        style={{ display: 'flex', gap: 6 }}
+      >
+        <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+          <Search
+            size={14}
+            style={{
+              position: 'absolute',
+              left: 10,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: 'var(--ink-muted)',
+            }}
+          />
+          <input
+            className="input"
+            style={{ paddingLeft: 32, height: 36, fontSize: 12.5 }}
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder={
+              searchRegion.trim()
+                ? `在「${searchRegion.trim()}」搜美食、景点…`
+                : '搜任意地点或美食，如北海道拉面…'
+            }
+          />
+        </div>
+        <button
+          type="submit"
+          className="btn btn-primary btn-sm"
+          disabled={exploreLoading}
+          style={{ height: 36, flexShrink: 0 }}
+        >
+          {exploreLoading ? '搜索中' : '搜索'}
+        </button>
+      </form>
+
+      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+        {QUICK_SEARCH_CHIPS.map((chip) => (
+          <button
+            key={chip.label}
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={exploreLoading}
+            style={{ height: 27, padding: '0 9px', fontSize: 11.5 }}
+            onClick={() => runLiveSearch(chip.query, chip.cat)}
+          >
+            {chip.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="mw-explore-meta-row">
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {dataSourceLabel || (hasGoogleKey ? 'Google Places 实时' : 'OpenStreetMap 实时')}
+          {explorePlaces.length > 0 ? ' · 拖至左侧日程' : ''}
+        </span>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          style={{ height: 24, padding: '0 6px', fontSize: 11.5, color: 'var(--accent-terracotta)', flexShrink: 0 }}
+          onClick={() => onAddStop(quickAddDay)}
+        >
+          手动录入
+        </button>
+      </div>
+
+      {explorePlaces.length === 0 ? (
+        <div className="empty-state" style={{ padding: '26px 12px' }}>
+          <Compass size={24} style={{ color: 'var(--accent-terracotta)' }} />
+          <div style={{ fontSize: 13.5, fontWeight: 500 }}>
+            {searchRegion.trim() ? `探索「${searchRegion.trim()}」` : '探索全球好去处'}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+            结果会同步标在地图上，直接把候选卡片拖到左侧某天或想去清单即可。
+          </div>
+        </div>
+      ) : (
+        <div className="mw-stop-list">
+          {explorePlaces.map((place, idx) => (
+            <article
+              key={place.id}
+              className="mw-stop-card mw-explore-card"
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData('application/x-tb-place', JSON.stringify(place))
+                e.dataTransfer.effectAllowed = 'copy'
+              }}
+              onClick={() =>
+                setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title, zoom: 15 })
+              }
+              title="拖到左侧某天或想去清单添加，点击定位到地图"
+            >
+              <GripVertical size={13} className="mw-explore-grip" />
+              <div
+                className="stop-marker-badge"
+                style={{
+                  background: CATEGORY_META[place.category].color,
+                  width: 21,
+                  height: 21,
+                  fontSize: 10.5,
+                  flexShrink: 0,
+                }}
+              >
+                {idx + 1}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+                  <div className="mw-stop-title">{place.title}</div>
+                  <span className={`badge ${CATEGORY_META[place.category].bgClass}`} style={{ fontSize: 10, padding: '1px 6px', flexShrink: 0 }}>
+                    {CATEGORY_META[place.category].label}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+                  {place.rating && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#B87D3B', fontWeight: 600 }}>
+                      <Star size={11} fill="#B87D3B" /> {place.rating}
+                    </span>
+                  )}
+                  {place.distanceKm !== undefined && (
+                    <span className="tabular-nums">{place.distanceKm} km</span>
+                  )}
+                </div>
+                {place.address && (
+                  <div className="mw-stop-notes">{place.address}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                className="icon-btn mw-explore-quick-add"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onQuickAddPlace(place, quickAddDay)
+                }}
+                title={quickAddDay < 0 ? '加入想去清单' : `快速加入 D${quickAddDay + 1}`}
+                aria-label={quickAddDay < 0 ? '加入想去清单' : `快速加入 D${quickAddDay + 1}`}
+              >
+                <Plus size={14} />
+              </button>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+
   return (
     <div className="map-workspace view-enter">
       {/* Full-viewport persistent interactive background map */}
@@ -353,7 +545,11 @@ export function MapWorkspace({
       </div>
 
       {/* Floating map search box (jumps viewport to region or place without auto-adding) */}
-      <div className={`mw-search-wrap ${panelCollapsed ? 'panel-closed' : ''}`}>
+      <div
+        className={`mw-search-wrap ${panelCollapsed ? 'panel-closed' : ''} ${
+          isExploreOpen && !panelCollapsed ? 'explore-open' : ''
+        }`}
+      >
         <MapSearchBox
           centerLat={tripCenter.lat}
           centerLng={tripCenter.lng}
@@ -377,12 +573,16 @@ export function MapWorkspace({
           onClick={() => setPanelCollapsed(false)}
         >
           <PanelLeftOpen size={15} />
-          <span>展开{panelMode === 'explore' ? '探索' : '日程'}</span>
+          <span>展开日程</span>
         </button>
       )}
 
       {/* Bottom floating route legend pill */}
-      <div className={`mw-route-pill ${panelCollapsed ? 'panel-closed' : ''}`}>
+      <div
+        className={`mw-route-pill ${panelCollapsed ? 'panel-closed' : ''} ${
+          isExploreOpen && !panelCollapsed ? 'explore-open' : ''
+        }`}
+      >
         <span
           style={{
             width: 16,
@@ -427,83 +627,92 @@ export function MapWorkspace({
         )}
       </div>
 
-      {/* Floating Glass Panel (Left on Desktop / Expandable Bottom Sheet on Mobile) */}
-      <aside
-        className={`mw-panel ${panelCollapsed ? 'collapsed' : ''} ${
-          mobileSheetExpanded ? 'sheet-open' : 'sheet-peek'
-        }`}
-        aria-label="行程与探索浮窗"
-      >
-        {/* Mobile grab handle */}
-        <button
-          type="button"
-          className="mw-sheet-handle"
-          onClick={() => setMobileSheetExpanded((v) => !v)}
-          aria-label={mobileSheetExpanded ? '收起面板' : '展开面板'}
+      {/* Floating Glass Dock (Left Itinerary + Side-by-side Explore Drawer on Desktop) */}
+      <div className="mw-dock">
+        <aside
+          className={`mw-panel ${panelCollapsed ? 'collapsed' : ''} ${
+            mobileSheetExpanded ? 'sheet-open' : 'sheet-peek'
+          } ${isExploreOpen ? 'mobile-explore-active' : ''}`}
+          aria-label="日程规划浮窗"
         >
-          <span className="mw-handle-bar" />
-        </button>
-
-        {/* Compact trip header inside floating card */}
-        <div className="mw-panel-header">
-          <img src={trip.coverImage} alt={trip.title} className="mw-trip-thumb" />
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div className="mw-trip-title">{trip.title}</div>
-            <div className="mw-trip-meta tabular-nums">
-              {trip.startDate.slice(5)}–{addDays(trip.startDate, trip.days - 1).slice(5)} · {stats.totalStops} 处 · {stats.totalKm} km
-            </div>
-          </div>
+          {/* Mobile grab handle */}
           <button
             type="button"
-            className="icon-btn mw-desktop-collapse"
-            onClick={() => setPanelCollapsed(true)}
-            title="收起面板查看完整地图"
-            aria-label="收起面板"
-          >
-            <PanelLeftClose size={16} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn mw-mobile-toggle"
+            className="mw-sheet-handle"
             onClick={() => setMobileSheetExpanded((v) => !v)}
-            aria-label={mobileSheetExpanded ? '收起' : '展开'}
+            aria-label={mobileSheetExpanded ? '收起面板' : '展开面板'}
           >
-            {mobileSheetExpanded ? <ChevronDown size={17} /> : <ChevronUp size={17} />}
+            <span className="mw-handle-bar" />
           </button>
-        </div>
 
-        {/* Segmented switcher: 日程 | 探索 */}
-        <div className="mw-mode-switch" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panelMode === 'itinerary'}
-            className={`mw-mode-btn ${panelMode === 'itinerary' ? 'active' : ''}`}
-            onClick={() => {
-              onChangePanelMode('itinerary')
-              setMobileSheetExpanded(true)
-            }}
-          >
-            日程规划
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panelMode === 'explore'}
-            className={`mw-mode-btn ${panelMode === 'explore' ? 'active' : ''}`}
-            onClick={() => {
-              onChangePanelMode('explore')
-              setMobileSheetExpanded(true)
-            }}
-          >
-            发现探索
-          </button>
-        </div>
+          {/* Compact trip header inside floating card */}
+          <div className="mw-panel-header">
+            <img src={trip.coverImage} alt={trip.title} className="mw-trip-thumb" />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="mw-trip-title">{trip.title}</div>
+              <div className="mw-trip-meta tabular-nums">
+                {trip.startDate.slice(5)}–{addDays(trip.startDate, trip.days - 1).slice(5)} · {stats.totalStops} 处 · {stats.totalKm} km
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`mw-explore-toggle-btn ${isExploreOpen ? 'active' : ''}`}
+              onClick={() => onChangePanelMode(isExploreOpen ? 'itinerary' : 'explore')}
+              title={isExploreOpen ? '关闭发现探索栏' : '在右侧展开搜索与候选栏'}
+            >
+              <Compass size={13.5} />
+              <span>{isExploreOpen ? '收起探索' : '发现探索'}</span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn mw-desktop-collapse"
+              onClick={() => setPanelCollapsed(true)}
+              title="收起面板查看完整地图"
+              aria-label="收起面板"
+            >
+              <PanelLeftClose size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn mw-mobile-toggle"
+              onClick={() => setMobileSheetExpanded((v) => !v)}
+              aria-label={mobileSheetExpanded ? '收起' : '展开'}
+            >
+              {mobileSheetExpanded ? <ChevronDown size={17} /> : <ChevronUp size={17} />}
+            </button>
+          </div>
 
-        {/* Scrollable body */}
-        <div className="mw-panel-body">
-          {panelMode === 'itinerary' ? (
-            <>
+          {/* Mobile-only segmented switcher: 日程 | 探索 */}
+          <div className="mw-mode-switch" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={panelMode === 'itinerary'}
+              className={`mw-mode-btn ${panelMode === 'itinerary' ? 'active' : ''}`}
+              onClick={() => {
+                onChangePanelMode('itinerary')
+                setMobileSheetExpanded(true)
+              }}
+            >
+              日程规划
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={panelMode === 'explore'}
+              className={`mw-mode-btn ${panelMode === 'explore' ? 'active' : ''}`}
+              onClick={() => {
+                onChangePanelMode('explore')
+                setMobileSheetExpanded(true)
+              }}
+            >
+              发现探索
+            </button>
+          </div>
+
+          {/* Scrollable body: Itinerary always visible on desktop */}
+          <div className="mw-panel-body">
+            <div className="mw-itinerary-pane">
               {(() => {
                 const abnormalFlights = scheduledStops.filter((s) =>
                   isFlightAbnormal(s.flight),
@@ -627,7 +836,6 @@ export function MapWorkspace({
                     className="btn btn-ghost btn-sm"
                     style={{ height: 24, padding: '0 7px', fontSize: 11.5 }}
                     onClick={() => {
-                      setTargetDay(-1)
                       onChangePanelMode('explore')
                     }}
                   >
@@ -701,7 +909,6 @@ export function MapWorkspace({
                   className="btn btn-primary btn-sm"
                   style={{ height: 26, padding: '0 9px', fontSize: 11.5, flexShrink: 0 }}
                   onClick={() => {
-                    setTargetDay(currentDayForAdd)
                     onChangePanelMode('explore')
                   }}
                 >
@@ -1048,207 +1255,40 @@ export function MapWorkspace({
                   })}
                 </div>
               )}
-            </>
-          ) : (
-            /* Explore live search panel inside the exact same floating glass card */
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <CityAutocomplete
-                  id="mw-explore-region"
-                  value={searchRegion}
-                  onChange={setSearchRegion}
-                  onSelect={(m) => {
-                    setSearchRegion(m.title)
-                    setFocusPoint({
-                      lat: m.lat,
-                      lng: m.lng,
-                      label: m.title,
-                      bounds: m.bounds,
-                    })
-                  }}
-                  placeholder="地区范围（留空则全球搜）"
-                  ariaLabel="搜索地区"
-                  inputStyle={{ height: 34, fontSize: 12.5 }}
-                />
-                {searchRegion.trim() ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ height: 34, padding: '0 8px', fontSize: 11.5, flexShrink: 0 }}
-                    onClick={() => setSearchRegion('')}
-                  >
-                    不限
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ height: 34, padding: '0 8px', fontSize: 11.5, flexShrink: 0 }}
-                    onClick={() => setSearchRegion(trip.region || '')}
-                  >
-                    当前
-                  </button>
+            </div>
+            {/* Mobile-only explore view inside bottom sheet */}
+            <div className="mw-explore-mobile-pane">{renderExploreBody()}</div>
+          </div>
+        </aside>
+
+        {/* Desktop side-by-side floating search & candidate drawer */}
+        {isExploreOpen && !panelCollapsed && (
+          <aside
+            className="mw-explore-drawer"
+            aria-label="发现探索与候选栏"
+          >
+            <div className="mw-explore-drawer-head">
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                <Compass size={15} style={{ color: 'var(--accent-terracotta)', flexShrink: 0 }} />
+                <span className="mw-explore-drawer-title">发现探索</span>
+                {explorePlaces.length > 0 && (
+                  <span className="mw-explore-count tabular-nums">{explorePlaces.length}</span>
                 )}
               </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  runLiveSearch(keyword, 'all')
-                }}
-                style={{ display: 'flex', gap: 6 }}
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => onChangePanelMode('itinerary')}
+                title="关闭探索栏"
+                aria-label="关闭探索栏"
               >
-                <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
-                  <Search
-                    size={14}
-                    style={{
-                      position: 'absolute',
-                      left: 10,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--ink-muted)',
-                    }}
-                  />
-                  <input
-                    className="input"
-                    style={{ paddingLeft: 32, height: 36, fontSize: 12.5 }}
-                    value={keyword}
-                    onChange={(e) => setKeyword(e.target.value)}
-                    placeholder={
-                      searchRegion.trim()
-                        ? `在「${searchRegion.trim()}」搜美食、景点…`
-                        : '搜任意地点或美食，如北海道拉面…'
-                    }
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-sm"
-                  disabled={exploreLoading}
-                  style={{ height: 36, flexShrink: 0 }}
-                >
-                  {exploreLoading ? '搜索中' : '搜索'}
-                </button>
-              </form>
-
-              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                {QUICK_SEARCH_CHIPS.map((chip) => (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={exploreLoading}
-                    style={{ height: 27, padding: '0 9px', fontSize: 11.5 }}
-                    onClick={() => runLiveSearch(chip.query, chip.cat)}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--ink-muted)', gap: 6 }}>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {dataSourceLabel || (hasGoogleKey ? 'Google Places 实时搜索' : 'OpenStreetMap 实时搜索')}
-                </span>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    加入
-                    <select
-                      className="select"
-                      style={{ width: 92, padding: '2px 6px', fontSize: 11.5, height: 26 }}
-                      value={targetDay}
-                      onChange={(e) => setTargetDay(Number(e.target.value))}
-                    >
-                      <option value={-1}>想去清单</option>
-                      {Array.from({ length: trip.days }).map((_, d) => (
-                        <option key={d} value={d}>
-                          Day {d + 1}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ height: 26, padding: '0 6px', fontSize: 11.5, color: 'var(--accent-terracotta)' }}
-                    onClick={() => onAddStop(targetDay)}
-                  >
-                    手动录入
-                  </button>
-                </div>
-              </div>
-
-              {explorePlaces.length === 0 ? (
-                <div className="empty-state" style={{ padding: '26px 12px' }}>
-                  <Compass size={24} style={{ color: 'var(--accent-terracotta)' }} />
-                  <div style={{ fontSize: 13.5, fontWeight: 500 }}>
-                    {searchRegion.trim() ? `探索「${searchRegion.trim()}」` : '探索全球好去处'}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                    搜索结果会同步标在背景地图上，轻点即可加入行程。
-                  </div>
-                </div>
-              ) : (
-                <div className="mw-stop-list">
-                  {explorePlaces.map((place, idx) => (
-                    <article
-                      key={place.id}
-                      className="mw-stop-card"
-                      onClick={() =>
-                        setFocusPoint({ lat: place.lat, lng: place.lng, label: place.title, zoom: 15 })
-                      }
-                    >
-                      <div
-                        className="stop-marker-badge"
-                        style={{
-                          background: CATEGORY_META[place.category].color,
-                          width: 22,
-                          height: 22,
-                          fontSize: 11,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {idx + 1}
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
-                          <div className="mw-stop-title">{place.title}</div>
-                          <span className={`badge ${CATEGORY_META[place.category].bgClass}`} style={{ fontSize: 10, padding: '1px 6px', flexShrink: 0 }}>
-                            {CATEGORY_META[place.category].label}
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 2 }}>
-                          {place.rating && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#B87D3B', fontWeight: 600 }}>
-                              <Star size={11} fill="#B87D3B" /> {place.rating}
-                            </span>
-                          )}
-                          {place.distanceKm !== undefined && (
-                            <span className="tabular-nums">{place.distanceKm} km</span>
-                          )}
-                        </div>
-                        {place.address && (
-                          <div className="mw-stop-notes">{place.address}</div>
-                        )}
-                        <div className="mw-stop-actions" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            style={{ height: 26, fontSize: 11.5, padding: '0 9px' }}
-                            onClick={() => onQuickAddPlace(place, targetDay)}
-                          >
-                            <Plus size={12} /> {targetDay < 0 ? '加入想去清单' : `加入 D${targetDay + 1}`}
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
+                <X size={15} />
+              </button>
             </div>
-          )}
-        </div>
-      </aside>
+            <div className="mw-explore-drawer-body">{renderExploreBody()}</div>
+          </aside>
+        )}
+      </div>
     </div>
   )
 }
