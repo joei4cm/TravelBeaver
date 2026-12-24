@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  Compass,
   Copy,
   ExternalLink,
   Eye,
@@ -70,6 +71,7 @@ interface MapViewProps {
   onToggleStopDone?: (stopId: string) => void
   onEditStop?: (stop: TravelStop) => void
   onPickCoordinate?: (place: ExplorePlace) => void
+  onExploreAt?: (lat: number, lng: number) => void
   onCopyText?: (text: string) => void
   mapEngine?: MapEngine
   travelMode?: TravelMode
@@ -200,6 +202,7 @@ export function MapView({
   onToggleStopDone,
   onEditStop,
   onPickCoordinate,
+  onExploreAt,
   onCopyText,
   mapEngine = 'google',
   travelMode = 'rail',
@@ -581,7 +584,7 @@ export function MapView({
         const rect = wrapperRef.current?.getBoundingClientRect()
         if (!rect) return
         const x = Math.min(Math.max(12, e.originalEvent.clientX - rect.left), rect.width - 216)
-        const y = Math.min(Math.max(12, e.originalEvent.clientY - rect.top), rect.height - 290)
+        const y = Math.min(Math.max(12, e.originalEvent.clientY - rect.top), rect.height - 332)
         setContextMenu({ x, y, lat: e.latlng.lat, lng: e.latlng.lng })
       })
     }
@@ -1564,6 +1567,20 @@ export function MapView({
             <MapPinPlus size={14} style={{ color: 'var(--accent-primary, var(--accent-terracotta))' }} />
             <span>在此处添加地点</span>
           </button>
+          {onExploreAt && (
+            <button
+              type="button"
+              role="menuitem"
+              className="map-context-item"
+              onClick={() => {
+                onExploreAt(contextMenu.lat, contextMenu.lng)
+                setContextMenu(null)
+              }}
+            >
+              <Compass size={14} style={{ color: '#0284c7' }} />
+              <span>在此处发现探索</span>
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

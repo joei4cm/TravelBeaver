@@ -49,7 +49,11 @@ import {
   haversineKm,
   STATUS_META,
 } from '../utils/format'
-import { loadGoogleMapsApiKey, searchGooglePlacesLive } from '../utils/googleMapsApi'
+import {
+  loadGoogleMapsApiKey,
+  searchGooglePlacesLive,
+  searchNearbyGooglePlaces,
+} from '../utils/googleMapsApi'
 import { getFlightAlertMeta, isFlightAbnormal } from '../utils/flightStatus'
 import type { AppLang } from '../utils/i18n'
 import {
@@ -333,6 +337,77 @@ export function MapWorkspace({
       setExplorePlaces([])
       setDataSourceLabel('')
       onNotify('未检索到匹配地点，试试清空地区直接搜关键词', 'info')
+    }
+  }
+
+  async function handleExploreAtCoordinate(lat: number, lng: number) {
+    setPanelCollapsed(false)
+    setMobileSheetExpanded(true)
+    onChangePanelMode('explore')
+    setExploreLoading(true)
+    setExpandedPlaceId(null)
+    setFocusPoint({ lat, lng, zoom: 14 })
+
+    // Reverse-geocode silently to display a readable area name in the region field
+    let areaLabel = `${lat.toFixed(3)}, ${lng.toFixed(3)}`
+    try {
+      const r = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=zh-CN`,
+      )
+      if (r.ok) {
+        const d = await r.json()
+        const addr = d?.address || {}
+        const picked =
+          addr.suburb ||
+          addr.neighbourhood ||
+          addr.city_district ||
+          addr.city ||
+          addr.town ||
+          addr.village ||
+          d?.name
+        if (picked) areaLabel = String(picked)
+      }
+    } catch {
+      // ignore reverse-geocode failure
+    }
+    setSearchRegion(areaLabel)
+
+    const gKey = loadGoogleMapsApiKey()
+    const trimmedKeyword = keyword.trim()
+
+    if (trimmedKeyword && gKey) {
+      const gPlaces = await searchGooglePlacesLive(trimmedKeyword, lat, lng, gKey, 3500)
+      if (gPlaces.length > 0) {
+        setExplorePlaces(gPlaces)
+        setDataSourceLabel(`Google Places 周边 · ${gPlaces.length} 处`)
+        setExploreLoading(false)
+        focusOnPlaces(gPlaces)
+        return
+      }
+    }
+
+    if (gKey) {
+      const nearby = await searchNearbyGooglePlaces(lat, lng, 1500, gKey)
+      if (nearby.length > 0) {
+        setExplorePlaces(nearby)
+        setDataSourceLabel(`Google Places 周边 · ${nearby.length} 处`)
+        setExploreLoading(false)
+        focusOnPlaces(nearby)
+        return
+      }
+    }
+
+    const fallbackCat: PlaceCategory = lastCatHint === 'all' ? 'sight' : lastCatHint
+    const osmHits = await searchNearbyPlacesOverpass(lat, lng, fallbackCat, 2500)
+    setExploreLoading(false)
+    if (osmHits.length > 0) {
+      setExplorePlaces(osmHits)
+      setDataSourceLabel(`OpenStreetMap 周边 · ${osmHits.length} 处`)
+      focusOnPlaces(osmHits)
+    } else {
+      setExplorePlaces([])
+      setDataSourceLabel('')
+      onNotify(`「${areaLabel}」附近暂未找到候选地点，试试输入关键词搜索`, 'info')
     }
   }
 
@@ -648,6 +723,9 @@ export function MapWorkspace({
           onToggleStopDone={onToggleDone}
           onEditStop={onEditStop}
           onPickCoordinate={(place) => onQuickAddPlace(place, -1)}
+          onExploreAt={(lat, lng) => {
+            void handleExploreAtCoordinate(lat, lng)
+          }}
           mapEngine={mapEngine}
           travelMode={travelMode}
           onChangeTravelMode={onChangeTravelMode}
